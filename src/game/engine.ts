@@ -1,1294 +1,1029 @@
 import { sound } from './audio';
 import {
-  BIOMES,
-  CONSUMABLES,
-  ELEVATOR_CHECKPOINTS,
-  LIGHT_RADII,
-  ORES,
-  QUESTS,
-  RELICS,
+  GEM_COLORS,
+  GEM_STYLES,
+  GRID_COLS,
+  PERKS,
+  PERK_ORDER,
+  PERM_UPGRADES,
   SAVE_STORAGE_KEY,
-  SPAWN_X,
-  SPAWN_Y,
-  SURFACE_BUILDINGS,
-  UPGRADES,
-  WORLD_DEPTH,
-  WORLD_WIDTH,
-  getBiomeForRow
+  getBiomeForStage
 } from './config';
-import type { InputSnapshot } from './input';
+import { generateStage, makeCell } from './stageGen';
 import type {
-  CardinalDir,
-  ConsumableKey,
-  EmoteBubble,
+  BossState,
+  Cell,
   FloatingText,
-  FlyingOrb,
-  OreId,
+  GemColor,
+  LaserBeam,
   Particle,
-  PlayerState,
-  QuestDef,
-  QuestGoalType,
+  PerkId,
   SaveData,
-  Tile,
-  ToastBanner,
+  ScreenMode,
+  Shockwave,
   UpgradeKey
 } from './types';
-import { applyWorldDiffs, generateWorld, serializeWorldDiffs } from './world';
 
-const GRAVITY = 15.2;
-const MAX_FALL_SPEED = 14.5;
-const SAFE_LAND_SPEED = 12.5;
-const MOVE_SPEED = 5.6;
+type ResolvePhase = 'idle' | 'falling' | 'matching';
 
-const HITBOX_PAD_X = 0.16;
-const HITBOX_PAD_TOP = 0.12;
-const HITBOX_PAD_BOT = 0.01;
+const FALL_TYPES = new Set<Cell['kind']>([
+  'gem',
+  'boulder',
+  'bomb',
+  'rocket_h',
+  'rocket_v',
+  'rainbow',
+  'berry',
+  'chest',
+  'slime',
+  'beetle'
+]);
 
-export class GameEngine {
-  public seed: number;
-  public grid: Tile[][];
-  public player: PlayerState;
-  public particles: Particle[] = [];
-  public floatingTexts: FloatingText[] = [];
-  public flyingOrbs: FlyingOrb[] = [];
-  public toast: ToastBanner | null = null;
+export class MochiEngine {
+  public screen: ScreenMode = 'camp';
+  public stage = 1;
+  public startStageChoice = 1;
+  public rows = 14;
+  public grid: Cell[][] = [];
+  public boss: BossState | null = null;
+
+  public swings = 26;
+  public maxSwings = 26;
+  public swingsTaken = 0;
+  public runCoins = 0;
+  public totalCoins = 0;
+  public bestStage = 1;
+  public bestCombo = 1;
+  public unlockedCheckpoints: number[] = [1];
+
+  public upgrades: Record<UpgradeKey, number> = {
+    pickaxe: 1,
+    stamina: 1,
+    luck: 1,
+    greed: 1
+  };
+  public activePerks: Record<PerkId, number> = {} as Record<PerkId, number>;
+  public perkChoices: PerkId[] = [];
+  public lastStageBonus = 0;
+
+  // Mochi visual & logical coordinates (in grid cells)
+  public mochiCol = 3;
+  public mochiRow = 1;
+  public mochiX = 3;
+  public mochiY = 1;
+  public mochiFacing: -1 | 1 = 1;
+  public mochiScaleX = 1;
+  public mochiScaleY = 1;
+  public mochiSwingTimer = 0;
+
+  public reachable = new Set<string>();
+  public combo = 0;
+  public animTime = 0;
   public shakeTime = 0;
   public shakePower = 0;
+  public hitstopTimer = 0;
 
-  private hitstopTimer = 0;
-  private clinkCooldown = 0;
-  private surfaceCooldown = 0;
-  private outOfFuelTimer = 0;
-  private autoSaveTimer = 0;
-  private lastMilestoneDepth = 0;
-  private onStateChange?: () => void;
+  public particles: Particle[] = [];
+  public floatingTexts: FloatingText[] = [];
+  public lasers: LaserBeam[] = [];
+  public shockwaves: Shockwave[] = [];
 
-  constructor(onStateChange?: () => void) {
-    this.onStateChange = onStateChange;
-    const loaded = this.loadFromStorage();
-    if (loaded) {
-      this.seed = loaded.seed;
-      this.grid = generateWorld(this.seed);
-      applyWorldDiffs(this.grid, loaded.diffs);
-      this.player = this.hydratePlayer(loaded.player);
-      this.lastMilestoneDepth = this.player.maxDepthReached;
-    } else {
-      this.seed = Math.floor(Date.now() % 1000000) + 1337;
-      this.grid = generateWorld(this.seed);
-      this.player = this.createFreshPlayer();
+  private phase: ResolvePhase = 'idle';
+  private phaseTimer = 0;
+  private sweetCascadeUsedThisTurn = false;
+  private fallenBoulders: Array<{ row: number; col: number }> = [];
+  private onUiSync?: () => void;
+
+  constructor(onUiSync?: () => void) {
+    this.onUiSync = onUiSync;
+    this.resetPerksMap();
+    this.loadFromStorage();
+    this.prepareStage(this.startStageChoice, true);
+    this.screen = 'camp';
+  }
+
+  private resetPerksMap(): void {
+    const map = {} as Record<PerkId, number>;
+    for (const id of PERK_ORDER) map[id] = 0;
+    this.activePerks = map;
+  }
+
+  public getPickaxeDamage(): number {
+    const idx = Math.min(7, Math.max(0, this.upgrades.pickaxe - 1));
+    return PERM_UPGRADES.pickaxe.values[idx];
+  }
+
+  public getBaseMaxSwings(): number {
+    const idx = Math.min(7, Math.max(0, this.upgrades.stamina - 1));
+    return PERM_UPGRADES.stamina.values[idx] + (this.activePerks.bouncy_boots || 0) * 4;
+  }
+
+  public getGreedMult(): number {
+    const idx = Math.min(7, Math.max(0, this.upgrades.greed - 1));
+    const base = PERM_UPGRADES.greed.values[idx];
+    return base * (1 + (this.activePerks.golden_paws || 0) * 0.4);
+  }
+
+  public startRun(startStage = this.startStageChoice): void {
+    sound.unlock();
+    this.resetPerksMap();
+    this.runCoins = 0;
+    this.bestCombo = 1;
+    this.swingsTaken = 0;
+    this.stage = Math.max(1, startStage);
+    this.prepareStage(this.stage, true);
+    this.screen = 'playing';
+    this.onUiSync?.();
+  }
+
+  public returnToCamp(): void {
+    this.screen = 'camp';
+    this.saveToStorage();
+    this.onUiSync?.();
+  }
+
+  public buyUpgrade(key: UpgradeKey): boolean {
+    const lv = this.upgrades[key];
+    if (lv >= 8) return false;
+    const cost = PERM_UPGRADES[key].costs[lv];
+    if (this.totalCoins < cost) return false;
+    this.totalCoins -= cost;
+    this.upgrades[key] = lv + 1;
+    sound.playUpgrade();
+    this.saveToStorage();
+    this.onUiSync?.();
+    return true;
+  }
+
+  public pickPerk(perkId: PerkId): void {
+    if (this.screen !== 'perk_pick') return;
+    this.activePerks[perkId] = (this.activePerks[perkId] || 0) + 1;
+    sound.playPerkPick();
+    this.stage += 1;
+    if (this.stage > this.bestStage) {
+      this.bestStage = this.stage;
     }
+    this.prepareStage(this.stage, true);
+    this.screen = 'playing';
+    this.saveToStorage();
+    this.onUiSync?.();
   }
 
-  private createFreshPlayer(): PlayerState {
-    return {
-      x: SPAWN_X,
-      y: SPAWN_Y,
-      vx: 0,
-      vy: 0,
-      facing: 1,
-      grounded: true,
-      state: 'free',
-      digStartX: SPAWN_X,
-      digStartY: SPAWN_Y,
-      digTargetCol: SPAWN_X,
-      digTargetRow: 0,
-      digProgress: 0,
-      digDuration: 0.3,
-      digDir: 'down',
-      fuel: UPGRADES.fuel.values[0],
-      maxFuel: UPGRADES.fuel.values[0],
-      hull: UPGRADES.hull.values[0],
-      maxHull: UPGRADES.hull.values[0],
-      cargo: [],
-      coins: 0,
-      upgrades: { drill: 1, fuel: 1, cargo: 1, jetpack: 1, hull: 1 },
-      items: { bomb: 1, warp: 0, repair: 1 },
-      relicsFound: [],
-      maxDepthReached: 0,
-      unlockedCheckpoints: [],
-      totalEarned: 0,
-      animTime: 0,
-      hurtFlash: 0,
-      scaleX: 1,
-      scaleY: 1,
-      combo: 0,
-      comboTimer: 0,
-      feverCharge: 0,
-      feverTimer: 0,
-      questIndex: 0,
-      questProgress: 0,
-      emote: null,
-      totalUpgradesBought: 0
-    };
-  }
+  private prepareStage(stageNum: number, refillSwings: boolean): void {
+    const gen = generateStage(stageNum, this.upgrades.luck, this.activePerks);
+    this.rows = gen.rows;
+    this.grid = gen.grid;
+    this.boss = gen.boss;
 
-  private hydratePlayer(saved: SaveData['player']): PlayerState {
-    const fresh = this.createFreshPlayer();
-    const upgrades = { ...fresh.upgrades, ...saved.upgrades };
-    const maxFuel = UPGRADES.fuel.values[Math.min(5, Math.max(0, upgrades.fuel - 1))];
-    const maxHull = UPGRADES.hull.values[Math.min(5, Math.max(0, upgrades.hull - 1))];
-    return {
-      ...fresh,
-      x: saved.x ?? SPAWN_X,
-      y: saved.y ?? SPAWN_Y,
-      fuel: Math.min(maxFuel, saved.fuel ?? maxFuel),
-      maxFuel,
-      hull: Math.min(maxHull, saved.hull ?? maxHull),
-      maxHull,
-      cargo: Array.isArray(saved.cargo) ? saved.cargo : [],
-      coins: saved.coins ?? 0,
-      upgrades,
-      items: { ...fresh.items, ...saved.items },
-      relicsFound: Array.isArray(saved.relicsFound) ? saved.relicsFound : [],
-      maxDepthReached: saved.maxDepthReached ?? 0,
-      unlockedCheckpoints: Array.isArray(saved.unlockedCheckpoints)
-        ? saved.unlockedCheckpoints
-        : [],
-      totalEarned: saved.totalEarned ?? 0,
-      questIndex: Math.min(QUESTS.length, Math.max(0, saved.questIndex ?? 0)),
-      questProgress: saved.questProgress ?? 0,
-      totalUpgradesBought: saved.totalUpgradesBought ?? 0,
-      feverCharge: Math.min(99, Math.max(0, saved.feverCharge ?? 0))
-    };
-  }
+    this.mochiCol = 3;
+    this.mochiRow = 1;
+    this.mochiX = 3;
+    this.mochiY = 1;
+    this.mochiScaleX = 1;
+    this.mochiScaleY = 1;
+    this.mochiSwingTimer = 0;
 
-  public getActiveQuest(): QuestDef | null {
-    return QUESTS[this.player.questIndex] ?? null;
-  }
-
-  public getMaxCargo(): number {
-    const idx = Math.min(5, Math.max(0, this.player.upgrades.cargo - 1));
-    return UPGRADES.cargo.values[idx];
-  }
-
-  public getDrillPower(): number {
-    const idx = Math.min(5, Math.max(0, this.player.upgrades.drill - 1));
-    const base = UPGRADES.drill.values[idx];
-    return this.player.feverTimer > 0 ? base * 2.2 : base;
-  }
-
-  public getJetpackPower(): number {
-    const idx = Math.min(5, Math.max(0, this.player.upgrades.jetpack - 1));
-    return UPGRADES.jetpack.values[idx];
-  }
-
-  public getLightRadius(): number {
-    const idx = Math.min(5, Math.max(0, this.player.upgrades.hull - 1));
-    return LIGHT_RADII[idx] + (this.player.feverTimer > 0 ? 1.4 : 0);
-  }
-
-  public getCargoValue(): number {
-    let sum = 0;
-    for (const ore of this.player.cargo) {
-      sum += ORES[ore].value;
+    this.maxSwings = this.getBaseMaxSwings();
+    if (refillSwings) {
+      this.swings = this.maxSwings;
     }
-    return sum;
+    this.combo = 0;
+    this.phase = 'idle';
+    this.phaseTimer = 0;
+    this.particles = [];
+    this.floatingTexts = [];
+    this.lasers = [];
+    this.shockwaves = [];
+    this.recomputeReachable();
   }
 
-  public getCurrentDepth(): number {
-    return Math.max(0, Math.floor(this.player.y + 1));
+  public isBusy(): boolean {
+    return this.phase !== 'idle' || this.screen !== 'playing';
   }
 
-  public isOnSurface(): boolean {
-    return this.player.y <= -0.5;
-  }
-
-  public getNearbyBuilding(): 'fuelPump' | 'oreStand' | 'workshop' | 'elevator' | null {
-    if (!this.isOnSurface()) return null;
-    const cx = this.player.x + 0.5;
-    if (cx >= SURFACE_BUILDINGS.fuelPump.minCol && cx <= SURFACE_BUILDINGS.fuelPump.maxCol) {
-      return 'fuelPump';
-    }
-    if (cx >= SURFACE_BUILDINGS.oreStand.minCol && cx <= SURFACE_BUILDINGS.oreStand.maxCol) {
-      return 'oreStand';
-    }
-    if (cx >= SURFACE_BUILDINGS.workshop.minCol && cx <= SURFACE_BUILDINGS.workshop.maxCol) {
-      return 'workshop';
-    }
-    if (cx >= SURFACE_BUILDINGS.elevator.minCol && cx <= SURFACE_BUILDINGS.elevator.maxCol) {
-      return 'elevator';
-    }
-    return null;
-  }
-
-  public update(rawDt: number, input: InputSnapshot): void {
+  public update(rawDt: number): void {
     const dt = Math.max(0, Math.min(rawDt, 0.05));
-    const p = this.player;
-    p.animTime += dt;
+    this.animTime += dt;
 
-    // Brief hitstop freeze-frame for punchy breaks
     if (this.hitstopTimer > 0) {
       this.hitstopTimer = Math.max(0, this.hitstopTimer - dt);
       if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
       return;
     }
 
-    // Spring squash & stretch back to (1, 1)
-    const spring = 1 - Math.exp(-16 * dt);
-    p.scaleX += (1 - p.scaleX) * spring;
-    p.scaleY += (1 - p.scaleY) * spring;
-
-    if (p.hurtFlash > 0) p.hurtFlash = Math.max(0, p.hurtFlash - dt);
     if (this.shakeTime > 0) this.shakeTime = Math.max(0, this.shakeTime - dt);
-    if (this.clinkCooldown > 0) this.clinkCooldown -= dt;
-    if (this.surfaceCooldown > 0) this.surfaceCooldown -= dt;
+    if (this.mochiSwingTimer > 0) this.mochiSwingTimer = Math.max(0, this.mochiSwingTimer - dt);
 
-    if (p.comboTimer > 0) {
-      p.comboTimer -= dt;
-      if (p.comboTimer <= 0) p.combo = 0;
+    // Smooth Mochi visual hop & spring squash/stretch
+    const hopLerp = 1 - Math.exp(-20 * dt);
+    this.mochiX += (this.mochiCol - this.mochiX) * hopLerp;
+    this.mochiY += (this.mochiRow - this.mochiY) * hopLerp;
+
+    const spring = 1 - Math.exp(-16 * dt);
+    this.mochiScaleX += (1 - this.mochiScaleX) * spring;
+    this.mochiScaleY += (1 - this.mochiScaleY) * spring;
+
+    if (this.boss) {
+      if (this.boss.hurtFlash > 0) this.boss.hurtFlash = Math.max(0, this.boss.hurtFlash - dt);
+      this.boss.bounce += (0 - this.boss.bounce) * spring;
     }
 
-    if (p.feverTimer > 0) {
-      p.feverTimer = Math.max(0, p.feverTimer - dt);
-      if (Math.random() < 0.4) {
-        this.particles.push({
-          x: p.x + 0.5 + (Math.random() - 0.5) * 0.6,
-          y: p.y + 0.5 + (Math.random() - 0.5) * 0.6,
-          vx: (Math.random() - 0.5) * 1.8,
-          vy: -1 - Math.random() * 1.5,
-          size: 3,
-          color: Math.random() < 0.5 ? '#ffe066' : '#ff85c0',
-          life: 0.35,
-          maxLife: 0.35,
-          gravity: 1
+    // Animate cells (falling yOffset, landing squash, flash)
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < GRID_COLS; c++) {
+        const cell = this.grid[r][c];
+        if (cell.yOffset < 0) {
+          cell.yOffset = Math.min(0, cell.yOffset + dt * 9.5);
+          if (cell.yOffset === 0) {
+            cell.scaleX = 1.18;
+            cell.scaleY = 0.84;
+          }
+        }
+        cell.scaleX += (1 - cell.scaleX) * spring;
+        cell.scaleY += (1 - cell.scaleY) * spring;
+        if (cell.flash > 0) cell.flash = Math.max(0, cell.flash - dt);
+      }
+    }
+
+    this.updateEffects(dt);
+
+    // Step-by-step cascade state machine
+    if (this.phase === 'falling') {
+      this.phaseTimer -= dt;
+      if (this.phaseTimer <= 0) {
+        this.processFallImpacts();
+        if (this.checkMatchesAndPop()) {
+          this.phase = 'matching';
+          this.phaseTimer = 0.16;
+        } else {
+          this.finishTurn();
+        }
+      }
+    } else if (this.phase === 'matching') {
+      this.phaseTimer -= dt;
+      if (this.phaseTimer <= 0) {
+        if (this.applyGravityStep()) {
+          this.phase = 'falling';
+          this.phaseTimer = 0.14;
+        } else if (this.checkMatchesAndPop()) {
+          this.phase = 'matching';
+          this.phaseTimer = 0.16;
+        } else {
+          this.finishTurn();
+        }
+      }
+    }
+  }
+
+  public tapCell(col: number, row: number): boolean {
+    if (this.screen !== 'playing' || this.phase !== 'idle') return false;
+    if (row < 0 || row >= this.rows || col < 0 || col >= GRID_COLS) return false;
+    sound.unlock();
+
+    const cell = this.grid[row][col];
+
+    // Tapping an empty reachable cell simply hops Mochi there for free!
+    if (cell.kind === 'empty') {
+      if (this.isEmptyReachable(col, row)) {
+        if (col < this.mochiCol) this.mochiFacing = -1;
+        else if (col > this.mochiCol) this.mochiFacing = 1;
+        this.mochiCol = col;
+        this.mochiRow = row;
+        this.mochiScaleX = 1.18;
+        this.mochiScaleY = 0.84;
+        this.settleMochiToFloor();
+        this.recomputeReachable();
+        return true;
+      }
+      return false;
+    }
+
+    if (!this.reachable.has(`${col},${row}`)) return false;
+
+    // Move Mochi to best adjacent empty tile facing target
+    const stand = this.findBestStandCell(col, row);
+    if (stand) {
+      this.mochiCol = stand[0];
+      this.mochiRow = stand[1];
+    }
+    if (col < this.mochiCol) this.mochiFacing = -1;
+    else if (col > this.mochiCol) this.mochiFacing = 1;
+
+    this.mochiSwingTimer = 0.18;
+    this.mochiScaleX = 1.24;
+    this.mochiScaleY = 0.78;
+    this.combo = 0;
+    this.sweetCascadeUsedThisTurn = false;
+
+    // Magnet Charm makes tapping Berry or Chest free!
+    const isFreeLoot =
+      (this.activePerks.mega_magnet || 0) > 0 &&
+      (cell.kind === 'berry' || cell.kind === 'chest');
+    if (!isFreeLoot) {
+      this.swings = Math.max(0, this.swings - 1);
+      this.swingsTaken += 1;
+    }
+
+    this.hitCell(col, row, this.getPickaxeDamage(), true);
+
+    // Twin Strike perk: every 4th swing also smashes an extra adjacent reachable block!
+    if (
+      (this.activePerks.twin_strike || 0) > 0 &&
+      this.swingsTaken > 0 &&
+      this.swingsTaken % 4 === 0 &&
+      this.screen === 'playing'
+    ) {
+      const neighbors: Array<[number, number]> = [
+        [col - 1, row],
+        [col + 1, row],
+        [col, row + 1]
+      ];
+      for (const [nc, nr] of neighbors) {
+        const nt = this.grid[nr]?.[nc];
+        if (nt && nt.kind !== 'empty' && nt.kind !== 'vault') {
+          this.hitCell(nc, nr, this.getPickaxeDamage(), false);
+          this.addFloatingText(nc + 0.5, nr + 0.2, 'TWIN HIT!', '#ffd43b');
+          break;
+        }
+      }
+    }
+
+    if (this.screen === 'playing') {
+      if (this.applyGravityStep()) {
+        this.phase = 'falling';
+        this.phaseTimer = 0.15;
+      } else if (this.checkMatchesAndPop()) {
+        this.phase = 'matching';
+        this.phaseTimer = 0.16;
+      } else {
+        this.finishTurn();
+      }
+    }
+
+    this.onUiSync?.();
+    return true;
+  }
+
+  public moveOrDigDir(dc: number, dr: number): boolean {
+    if (this.screen !== 'playing' || this.phase !== 'idle') return false;
+    const tc = this.mochiCol + dc;
+    const tr = this.mochiRow + dr;
+    if (tc < 0 || tc >= GRID_COLS || tr < 0 || tr >= this.rows) return false;
+    return this.tapCell(tc, tr);
+  }
+
+  private hitCell(col: number, row: number, dmg: number, fromDirectTap: boolean): void {
+    const cell = this.grid[row]?.[col];
+    if (!cell || cell.kind === 'empty') return;
+
+    if (cell.kind === 'boss_part' && this.boss) {
+      const totalDmg = dmg + (this.activePerks.boss_crusher || 0) * 2;
+      this.damageBoss(totalDmg, col + 0.5, row + 0.5);
+      return;
+    }
+
+    if (cell.kind === 'vault') {
+      this.clearStageByVault(col, row);
+      return;
+    }
+
+    cell.hp -= dmg;
+    cell.flash = 0.14;
+    cell.scaleX = 1.18;
+    cell.scaleY = 0.84;
+
+    if (cell.hp > 0) {
+      sound.playStoneClack();
+      this.spawnBurst(col + 0.5, row + 0.5, '#d8cee6', 5);
+      return;
+    }
+
+    this.breakCell(col, row, fromDirectTap);
+  }
+
+  private breakCell(col: number, row: number, fromDirectTap: boolean): void {
+    const cell = this.grid[row]?.[col];
+    if (!cell || cell.kind === 'empty') return;
+
+    const kind = cell.kind;
+    const color = cell.color;
+    this.grid[row][col] = makeCell('empty', 0, undefined, cell.variant);
+
+    const biome = getBiomeForStage(this.stage);
+
+    if (kind === 'dirt') {
+      if (fromDirectTap) sound.playPickaxe();
+      this.spawnBurst(col + 0.5, row + 0.5, biome.dirtLight, 7);
+    } else if (kind === 'stone' || kind === 'boulder') {
+      sound.playStoneClack();
+      this.spawnBurst(col + 0.5, row + 0.5, biome.stoneLight, 9);
+      this.awardCoins(4, col + 0.5, row + 0.3, false);
+    } else if (kind === 'gem' && color) {
+      sound.playCascade(Math.max(1, this.combo));
+      const style = GEM_STYLES[color];
+      this.spawnBurst(col + 0.5, row + 0.5, style.light, 9);
+      this.awardCoins(8, col + 0.5, row + 0.3, true);
+    } else if (kind === 'berry') {
+      sound.playBerry();
+      this.swings = Math.min(this.maxSwings + 10, this.swings + 3);
+      this.spawnBurst(col + 0.5, row + 0.5, '#ff85b3', 10);
+      this.addFloatingText(col + 0.5, row + 0.25, '+3 SWINGS!', '#ff9ebb', 1.15);
+    } else if (kind === 'chest') {
+      sound.playVaultClear();
+      const val = Math.round((30 + this.stage * 10) * this.getGreedMult());
+      this.runCoins += val;
+      this.totalCoins += val;
+      this.spawnBurst(col + 0.5, row + 0.5, '#ffd43b', 14);
+      this.addFloatingText(col + 0.5, row + 0.2, `+$${val}!`, '#ffd43b', 1.2);
+    } else if (kind === 'slime' || kind === 'beetle') {
+      this.squishCritter(col, row, kind, false);
+    } else if (kind === 'bomb') {
+      this.detonateBomb(col, row);
+    } else if (kind === 'rocket_h') {
+      this.fireRocket(col, row, true);
+    } else if (kind === 'rocket_v') {
+      this.fireRocket(col, row, false);
+    } else if (kind === 'rainbow') {
+      this.triggerRainbowStar(col, row);
+    } else if (kind === 'vault') {
+      this.clearStageByVault(col, row);
+    }
+  }
+
+  private squishCritter(col: number, row: number, kind: 'slime' | 'beetle', crushed: boolean): void {
+    sound.playSquish();
+    const baseVal = kind === 'beetle' ? 28 : 18;
+    const mult = crushed ? 2 : 1;
+    const bonusSwings = (this.activePerks.slime_buster || 0) * 2;
+    if (bonusSwings > 0) {
+      this.swings = Math.min(this.maxSwings + 10, this.swings + bonusSwings);
+    }
+    this.awardCoins(baseVal * mult, col + 0.5, row + 0.2, true);
+    this.spawnBurst(col + 0.5, row + 0.5, kind === 'slime' ? '#75f0cb' : '#75c8ff', 12);
+    const label = crushed ? 'SQUISH x2!' : bonusSwings > 0 ? `+${bonusSwings} SWING!` : 'BONK!';
+    this.addFloatingText(col + 0.5, row + 0.1, label, '#75f0cb', 1.1);
+  }
+
+  private detonateBomb(bc: number, br: number): void {
+    sound.playBomb();
+    this.hitstopTimer = 0.04;
+    this.triggerShake(0.24, 6);
+    const big = (this.activePerks.big_boom || 0) > 0;
+    const radius = big ? 2 : 1;
+
+    this.shockwaves.push({
+      x: bc + 0.5,
+      y: br + 0.5,
+      radius: 0.3,
+      maxRadius: big ? 3.2 : 2.1,
+      color: '#ff922b',
+      life: 0.3,
+      maxLife: 0.3
+    });
+    this.spawnBurst(bc + 0.5, br + 0.5, '#ffe066', 16);
+
+    for (let dr = -radius; dr <= radius; dr++) {
+      for (let dc = -radius; dc <= radius; dc++) {
+        if (big && Math.abs(dr) + Math.abs(dc) > 3) continue;
+        const r = br + dr;
+        const c = bc + dc;
+        const target = this.grid[r]?.[c];
+        if (!target || target.kind === 'empty' || target.kind === 'vault') continue;
+        if (target.kind === 'boss_part') {
+          this.damageBoss(2 + (this.activePerks.boss_crusher || 0) * 2, c + 0.5, r + 0.5);
+        } else {
+          this.breakCell(c, r, false);
+        }
+      }
+    }
+  }
+
+  private fireRocket(rc: number, rr: number, horizontal: boolean): void {
+    sound.playRocket();
+    this.hitstopTimer = 0.03;
+    this.triggerShake(0.16, 4);
+
+    if (horizontal) {
+      this.lasers.push({
+        x0: 0,
+        y0: rr + 0.5,
+        x1: GRID_COLS,
+        y1: rr + 0.5,
+        color: '#ff9ebb',
+        life: 0.28,
+        maxLife: 0.28
+      });
+      let hitBossThisRocket = false;
+      for (let c = 0; c < GRID_COLS; c++) {
+        const t = this.grid[rr]?.[c];
+        if (!t || t.kind === 'empty' || t.kind === 'vault') continue;
+        if (t.kind === 'boss_part') {
+          if (!hitBossThisRocket) {
+            hitBossThisRocket = true;
+            this.damageBoss(2 + (this.activePerks.boss_crusher || 0) * 2, c + 0.5, rr + 0.5);
+          }
+        } else {
+          this.breakCell(c, rr, false);
+        }
+      }
+    } else {
+      this.lasers.push({
+        x0: rc + 0.5,
+        y0: 0,
+        x1: rc + 0.5,
+        y1: this.rows,
+        color: '#75ebff',
+        life: 0.28,
+        maxLife: 0.28
+      });
+      let hitBossThisRocket = false;
+      for (let r = 0; r < this.rows; r++) {
+        const t = this.grid[r]?.[rc];
+        if (!t || t.kind === 'empty' || t.kind === 'vault') continue;
+        if (t.kind === 'boss_part') {
+          if (!hitBossThisRocket) {
+            hitBossThisRocket = true;
+            this.damageBoss(2 + (this.activePerks.boss_crusher || 0) * 2, rc + 0.5, r + 0.5);
+          }
+        } else {
+          this.breakCell(rc, r, false);
+        }
+      }
+    }
+  }
+
+  private triggerRainbowStar(sc: number, sr: number): void {
+    sound.playRainbow();
+    this.hitstopTimer = 0.04;
+    this.triggerShake(0.18, 4.5);
+    this.shockwaves.push({
+      x: sc + 0.5,
+      y: sr + 0.5,
+      radius: 0.3,
+      maxRadius: 3.4,
+      color: '#ffd43b',
+      life: 0.35,
+      maxLife: 0.35
+    });
+
+    // Find the most abundant gem color currently on the board
+    const counts = new Map<GemColor, number>();
+    for (const gc of GEM_COLORS) counts.set(gc, 0);
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < GRID_COLS; c++) {
+        const cell = this.grid[r][c];
+        if (cell.kind === 'gem' && cell.color) {
+          counts.set(cell.color, (counts.get(cell.color) || 0) + 1);
+        }
+      }
+    }
+
+    let bestColor: GemColor = GEM_COLORS[0];
+    let bestCount = -1;
+    for (const [gc, cnt] of counts.entries()) {
+      if (cnt > bestCount) {
+        bestCount = cnt;
+        bestColor = gc;
+      }
+    }
+
+    this.combo = Math.max(1, this.combo + 1);
+    let popped = 0;
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < GRID_COLS; c++) {
+        const cell = this.grid[r][c];
+        if (cell.kind === 'gem' && cell.color === bestColor) {
+          this.breakCell(c, r, false);
+          popped++;
+        }
+      }
+    }
+
+    if (this.boss && popped > 0) {
+      this.damageBoss(2 + (this.activePerks.boss_crusher || 0), sc + 0.5, sr + 0.5);
+    }
+
+    this.addFloatingText(sc + 0.5, sr + 0.2, `STAR BURST x${Math.max(1, popped)}!`, '#ffe066', 1.25);
+  }
+
+  private applyGravityStep(): boolean {
+    let moved = false;
+    this.fallenBoulders = [];
+
+    for (let c = 0; c < GRID_COLS; c++) {
+      for (let r = this.rows - 2; r >= 0; r--) {
+        const cell = this.grid[r][c];
+        if (!FALL_TYPES.has(cell.kind)) continue;
+
+        let dest = r;
+        while (dest + 1 < this.rows && this.grid[dest + 1][c].kind === 'empty') {
+          dest++;
+        }
+
+        if (dest > r) {
+          const dist = dest - r;
+          cell.yOffset = -dist;
+          this.grid[dest][c] = cell;
+          this.grid[r][c] = makeCell('empty', 0, undefined, cell.variant);
+          moved = true;
+          if (cell.kind === 'boulder') {
+            this.fallenBoulders.push({ row: dest, col: c });
+          }
+        }
+      }
+    }
+    return moved;
+  }
+
+  private processFallImpacts(): void {
+    // Check if any falling boulder landed directly on a critter or Boss!
+    for (const b of this.fallenBoulders) {
+      const belowRow = b.row + 1;
+      const below = this.grid[belowRow]?.[b.col];
+      if (!below) continue;
+      if (below.kind === 'slime' || below.kind === 'beetle') {
+        this.squishCritter(b.col, belowRow, below.kind, true);
+        this.grid[belowRow][b.col] = makeCell('empty', 0);
+      } else if (below.kind === 'boss_part' && this.boss) {
+        this.damageBoss(2 + (this.activePerks.boss_crusher || 0) * 2, b.col + 0.5, belowRow + 0.3);
+        this.addFloatingText(b.col + 0.5, b.row + 0.1, 'BOULDER BONK!', '#ffd43b', 1.2);
+      }
+    }
+    this.fallenBoulders = [];
+  }
+
+  private checkMatchesAndPop(): boolean {
+    const visited = Array.from({ length: this.rows }, () => new Uint8Array(GRID_COLS));
+    const clusters: Array<{ color: GemColor; cells: Array<[number, number]> }> = [];
+
+    for (let r = 0; r < this.rows; r++) {
+      for (let c = 0; c < GRID_COLS; c++) {
+        if (visited[r][c]) continue;
+        const start = this.grid[r][c];
+        if (start.kind !== 'gem' || !start.color) continue;
+
+        const targetColor = start.color;
+        const queue: Array<[number, number]> = [[c, r]];
+        const group: Array<[number, number]> = [];
+        visited[r][c] = 1;
+
+        while (queue.length > 0) {
+          const [cc, cr] = queue.shift()!;
+          group.push([cc, cr]);
+          const dirs = [
+            [1, 0],
+            [-1, 0],
+            [0, 1],
+            [0, -1]
+          ];
+          for (const [dc, dr] of dirs) {
+            const nc = cc + dc;
+            const nr = cr + dr;
+            if (nc < 0 || nc >= GRID_COLS || nr < 0 || nr >= this.rows) continue;
+            if (visited[nr][nc]) continue;
+            const nt = this.grid[nr][nc];
+            if (nt.kind === 'gem' && nt.color === targetColor) {
+              visited[nr][nc] = 1;
+              queue.push([nc, nr]);
+            }
+          }
+        }
+
+        if (group.length >= 3) {
+          clusters.push({ color: targetColor, cells: group });
+        }
+      }
+    }
+
+    if (clusters.length === 0) return false;
+
+    this.combo += 1;
+    if (this.combo > this.bestCombo) this.bestCombo = this.combo;
+    this.hitstopTimer = 0.032;
+    this.triggerShake(0.12, 3.2);
+    sound.playCascade(this.combo);
+
+    let totalClusterGems = 0;
+    let avgX = 0;
+    let avgY = 0;
+
+    for (const cl of clusters) {
+      const style = GEM_STYLES[cl.color];
+      let cxSum = 0;
+      let cySum = 0;
+
+      for (const [c, r] of cl.cells) {
+        this.grid[r][c] = makeCell('empty', 0);
+        this.spawnBurst(c + 0.5, r + 0.5, style.light, 7);
+        cxSum += c + 0.5;
+        cySum += r + 0.5;
+        totalClusterGems++;
+
+        // Pop adjacent slimes/beetles or damage adjacent Boss!
+        const dirs = [
+          [1, 0],
+          [-1, 0],
+          [0, 1],
+          [0, -1]
+        ];
+        for (const [dc, dr] of dirs) {
+          const adj = this.grid[r + dr]?.[c + dc];
+          if (!adj) continue;
+          if (adj.kind === 'slime' || adj.kind === 'beetle') {
+            this.squishCritter(c + dc, r + dr, adj.kind, false);
+            this.grid[r + dr][c + dc] = makeCell('empty', 0);
+          }
+        }
+      }
+
+      const cx = cxSum / cl.cells.length;
+      const cy = cySum / cl.cells.length;
+      avgX = cx;
+      avgY = cy;
+
+      const pts = Math.round(cl.cells.length * 7 * this.combo * this.getGreedMult());
+      this.runCoins += pts;
+      this.totalCoins += pts;
+      this.addFloatingText(
+        cx,
+        cy - 0.15,
+        this.combo >= 2 ? `CASCADE x${this.combo}! +$${pts}` : `MATCH +$${pts}`,
+        style.light,
+        this.combo >= 2 ? 1.22 : 1.05
+      );
+    }
+
+    // Damage boss on any cascade (or bonus if Boss Crusher active!)
+    if (this.boss && this.boss.hp > 0) {
+      const bossDmg = clusters.length + (this.activePerks.boss_crusher || 0);
+      this.damageBoss(bossDmg, this.boss.col + 1.5, this.boss.row + 0.5);
+    }
+
+    // Sweet Cascades perk: +1 Swing once per turn
+    if ((this.activePerks.sweet_cascades || 0) > 0 && !this.sweetCascadeUsedThisTurn) {
+      this.sweetCascadeUsedThisTurn = true;
+      const gain = this.activePerks.sweet_cascades;
+      this.swings = Math.min(this.maxSwings + 10, this.swings + gain);
+      this.addFloatingText(avgX, avgY + 0.4, `+${gain} SWING!`, '#ff9ebb', 1.15);
+    }
+
+    // Chain Spark perk: crack a random stone on the board
+    if ((this.activePerks.chain_spark || 0) > 0) {
+      const stones: Array<[number, number]> = [];
+      for (let r = 0; r < this.rows; r++) {
+        for (let c = 0; c < GRID_COLS; c++) {
+          if (this.grid[r][c].kind === 'stone') stones.push([c, r]);
+        }
+      }
+      if (stones.length > 0) {
+        const [sc, sr] = stones[Math.floor(Math.random() * stones.length)];
+        this.hitCell(sc, sr, 2, false);
+        this.lasers.push({
+          x0: avgX,
+          y0: avgY,
+          x1: sc + 0.5,
+          y1: sr + 0.5,
+          color: '#91a7ff',
+          life: 0.22,
+          maxLife: 0.22
         });
       }
     }
 
-    if (p.emote) {
-      p.emote.life -= dt;
-      if (p.emote.life <= 0) p.emote = null;
+    // Sugar Rush perk: at x3+ combo, fire a free horizontal Drill Rocket!
+    if ((this.activePerks.sugar_rush || 0) > 0 && this.combo === 3 && totalClusterGems > 0) {
+      const rocketRow = Math.min(this.rows - 2, Math.max(2, Math.floor(avgY)));
+      this.fireRocket(3, rocketRow, true);
     }
 
-    if (this.toast) {
-      this.toast.life -= dt;
-      if (this.toast.life <= 0) this.toast = null;
+    return true;
+  }
+
+  private damageBoss(amount: number, fx: number, fy: number): void {
+    if (!this.boss || this.boss.hp <= 0) return;
+    this.boss.hp = Math.max(0, this.boss.hp - amount);
+    this.boss.hurtFlash = 0.22;
+    this.boss.bounce = -0.25;
+    sound.playBossBonk();
+    this.triggerShake(0.18, 4.5);
+    this.spawnBurst(fx, fy, '#ff85b3', 10);
+    this.addFloatingText(fx, fy - 0.3, `-${amount} HP!`, '#ff9ebb', 1.2);
+
+    if (this.boss.hp <= 0) {
+      this.defeatBoss();
     }
+  }
 
-    this.updateParticles(dt);
-    this.updateFloatingTexts(dt);
-    this.updateFlyingOrbs(dt);
+  private defeatBoss(): void {
+    if (!this.boss) return;
+    const bx = this.boss.col + 1.5;
+    const by = this.boss.row + 1.0;
 
-    if (p.state === 'digging') {
-      this.updateDigging(dt);
-    } else {
-      this.updateFreeMovement(dt, input);
-    }
-
-    // Track max depth, biomes, and checkpoints
-    const depth = this.getCurrentDepth();
-    if (depth > p.maxDepthReached) {
-      p.maxDepthReached = depth;
-      this.checkMilestones(depth);
-      this.advanceQuestAbsolute('reach_depth', depth);
-    }
-
-    // Surface interactions
-    if (this.isOnSurface()) {
-      this.outOfFuelTimer = 0;
-      this.handleSurfaceProximity();
-    } else if (p.fuel <= 0) {
-      this.outOfFuelTimer += dt;
-      if (this.outOfFuelTimer > 1.6) {
-        this.triggerRescue('Out of Fuel!');
+    for (let r = this.boss.row; r < this.boss.row + this.boss.height; r++) {
+      for (let c = this.boss.col; c < this.boss.col + this.boss.width; c++) {
+        if (this.grid[r]?.[c]) {
+          this.grid[r][c] = makeCell('empty', 0);
+        }
       }
-    } else {
-      this.outOfFuelTimer = 0;
     }
 
-    if (p.hull <= 0) {
-      this.triggerRescue('Hull Cracked!');
+    const bonus = Math.round((140 + this.stage * 40) * this.getGreedMult());
+    this.runCoins += bonus;
+    this.totalCoins += bonus;
+    this.lastStageBonus = bonus;
+
+    const nextCp = this.stage + 1;
+    if (!this.unlockedCheckpoints.includes(nextCp)) {
+      this.unlockedCheckpoints.push(nextCp);
+      this.unlockedCheckpoints.sort((a, b) => a - b);
     }
 
-    this.autoSaveTimer += dt;
-    if (this.autoSaveTimer >= 12) {
-      this.autoSaveTimer = 0;
+    this.spawnBurst(bx, by, '#ffd43b', 28);
+    this.spawnBurst(bx, by, '#ff85b3', 20);
+    sound.playVaultClear();
+    this.boss = null;
+    this.openPerkPick();
+  }
+
+  private clearStageByVault(vc: number, vr: number): void {
+    sound.playVaultClear();
+    const bonus = Math.round((55 + this.stage * 22) * this.getGreedMult());
+    this.runCoins += bonus;
+    this.totalCoins += bonus;
+    this.lastStageBonus = bonus;
+    this.spawnBurst(vc + 0.5, vr + 0.5, '#ffd43b', 24);
+    this.spawnBurst(vc + 0.5, vr + 0.5, '#ff85b3', 16);
+    this.openPerkPick();
+  }
+
+  private openPerkPick(): void {
+    this.phase = 'idle';
+    if (this.stage > this.bestStage) this.bestStage = this.stage;
+    const pool = [...PERK_ORDER];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    this.perkChoices = pool.slice(0, 3);
+    this.screen = 'perk_pick';
+    this.saveToStorage();
+    this.onUiSync?.();
+  }
+
+  private finishTurn(): void {
+    this.phase = 'idle';
+    this.settleMochiToFloor();
+    this.recomputeReachable();
+
+    if (this.screen === 'playing' && this.swings <= 0) {
+      this.screen = 'run_over';
       this.saveToStorage();
     }
+    this.onUiSync?.();
   }
 
-  private updateFreeMovement(dt: number, input: InputSnapshot): void {
-    const p = this.player;
-
-    if (input.moveX < -0.1) p.facing = -1;
-    if (input.moveX > 0.1) p.facing = 1;
-
-    const targetVx = input.moveX * MOVE_SPEED;
-    const accel = p.grounded ? 38 : 26;
-    if (p.vx < targetVx) {
-      p.vx = Math.min(targetVx, p.vx + accel * dt);
-    } else if (p.vx > targetVx) {
-      p.vx = Math.max(targetVx, p.vx - accel * dt);
+  private settleMochiToFloor(): void {
+    while (
+      this.mochiRow + 1 < this.rows &&
+      this.grid[this.mochiRow + 1][this.mochiCol].kind === 'empty'
+    ) {
+      this.mochiRow += 1;
     }
+  }
 
-    if (input.jetpack && (p.fuel > 0 || p.feverTimer > 0)) {
-      const jp = this.getJetpackPower();
-      const thrust = 24.5 + (jp - 1) * 7.5;
-      p.vy -= thrust * dt;
-      const maxUp = -(6.2 + (jp - 1) * 2.4);
-      if (p.vy < maxUp) p.vy = maxUp;
-
-      if (!this.isOnSurface() && p.feverTimer <= 0) {
-        const drainRate = 5.0 / jp;
-        p.fuel = Math.max(0, p.fuel - drainRate * dt);
-      }
-      sound.playJetpackTick();
-
-      if (p.grounded) {
-        p.scaleX = 0.86;
-        p.scaleY = 1.16;
-      }
-
-      if (Math.random() < 0.6) {
-        this.particles.push({
-          x: p.x + 0.5 + (Math.random() - 0.5) * 0.25,
-          y: p.y + 0.88,
-          vx: (Math.random() - 0.5) * 1.4,
-          vy: 2.0 + Math.random() * 1.8,
-          size: 3,
-          color: Math.random() < 0.5 ? '#ff922b' : '#ffe066',
-          life: 0.24,
-          maxLife: 0.24,
-          gravity: 1
-        });
-      }
-    } else {
-      p.vy = Math.min(MAX_FALL_SPEED, p.vy + GRAVITY * dt);
-    }
-
-    // Move horizontally & collide
-    const nextX = p.x + p.vx * dt;
-    if (!this.collidesAt(nextX, p.y)) {
-      p.x = nextX;
-    } else {
-      // Auto-ledge-hop assist when jetpacking near the top lip of a shaft!
-      if (
-        input.jetpack &&
-        p.y > -1.0 &&
-        p.y < 0.45 &&
-        !this.collidesAt(nextX, -1.0)
-      ) {
-        p.y = -1.0;
-        p.x = nextX;
-        p.vy = Math.min(0, p.vy);
-        p.grounded = true;
-      } else {
-        p.vx = 0;
-      }
-    }
-    p.x = Math.max(1, Math.min(WORLD_WIDTH - 2, p.x));
-
-    // Move vertically & collide
-    const prevVy = p.vy;
-    const nextY = p.y + p.vy * dt;
-    if (!this.collidesAt(p.x, nextY)) {
-      p.y = nextY;
-      p.grounded = false;
-    } else {
-      if (p.vy > 0) {
-        const feetRow = Math.floor(nextY + 1 - HITBOX_PAD_BOT);
-        p.y = feetRow - 1;
-        if (!p.grounded && prevVy > 3.5) {
-          p.scaleX = 1.24;
-          p.scaleY = 0.78;
+  private isEmptyReachable(targetCol: number, targetRow: number): boolean {
+    const visited = Array.from({ length: this.rows }, () => new Uint8Array(GRID_COLS));
+    const q: Array<[number, number]> = [[this.mochiCol, this.mochiRow]];
+    visited[this.mochiRow][this.mochiCol] = 1;
+    while (q.length > 0) {
+      const [c, r] = q.shift()!;
+      if (c === targetCol && r === targetRow) return true;
+      for (const [dc, dr] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1]
+      ]) {
+        const nc = c + dc;
+        const nr = r + dr;
+        if (nc < 0 || nc >= GRID_COLS || nr < 0 || nr >= this.rows) continue;
+        if (visited[nr][nc]) continue;
+        if (this.grid[nr][nc].kind === 'empty') {
+          visited[nr][nc] = 1;
+          q.push([nc, nr]);
         }
-        p.grounded = true;
-        if (prevVy > SAFE_LAND_SPEED) {
-          const dmg = Math.round((prevVy - SAFE_LAND_SPEED) * 5.0);
-          this.applyDamage(dmg, 'Ouch!');
-        }
-      } else {
-        const headRow = Math.floor(nextY + HITBOX_PAD_TOP);
-        p.y = headRow + 1 - HITBOX_PAD_TOP + 0.001;
-      }
-      p.vy = 0;
-    }
-
-    if (p.y < -3.5) {
-      p.y = -3.5;
-      p.vy = Math.max(0, p.vy);
-    }
-
-    if (p.grounded && input.digDir && input.digDir !== 'up') {
-      this.tryStartDig(input.digDir);
-    }
-  }
-
-  private isSolid(col: number, row: number): boolean {
-    if (col < 0 || col >= WORLD_WIDTH) return true;
-    if (row < 0) return false;
-    if (row >= WORLD_DEPTH) return true;
-    return this.grid[row][col].kind !== 'empty';
-  }
-
-  private collidesAt(x: number, y: number): boolean {
-    const left = x + HITBOX_PAD_X;
-    const right = x + 1 - HITBOX_PAD_X;
-    const top = y + HITBOX_PAD_TOP;
-    const bottom = y + 1 - HITBOX_PAD_BOT;
-
-    const c0 = Math.floor(left);
-    const c1 = Math.floor(right - 0.0001);
-    const r0 = Math.floor(top);
-    const r1 = Math.floor(bottom - 0.0001);
-
-    for (let r = r0; r <= r1; r++) {
-      for (let c = c0; c <= c1; c++) {
-        if (this.isSolid(c, r)) return true;
       }
     }
     return false;
   }
 
-  private tryStartDig(dir: CardinalDir): void {
-    const p = this.player;
-    const centerCol = Math.floor(p.x + 0.5);
-    const centerRow = Math.floor(p.y + 0.5);
+  private findBestStandCell(targetCol: number, targetRow: number): [number, number] | null {
+    const visited = Array.from({ length: this.rows }, () => new Uint8Array(GRID_COLS));
+    const q: Array<[number, number]> = [[this.mochiCol, this.mochiRow]];
+    visited[this.mochiRow][this.mochiCol] = 1;
 
-    let targetCol = centerCol;
-    let targetRow = centerRow;
-    if (dir === 'down') targetRow += 1;
-    if (dir === 'left') {
-      targetCol -= 1;
-      p.facing = -1;
-    }
-    if (dir === 'right') {
-      targetCol += 1;
-      p.facing = 1;
-    }
-
-    if (targetCol <= 0 || targetCol >= WORLD_WIDTH - 1 || targetRow < 0 || targetRow >= WORLD_DEPTH) {
-      return;
-    }
-
-    const tile = this.grid[targetRow]?.[targetCol];
-    if (!tile || tile.kind === 'empty') return;
-
-    if (dir === 'left' && p.x - targetCol > 1.18) return;
-    if (dir === 'right' && targetCol - p.x > 1.18) return;
-
-    if (tile.kind === 'bedrock') {
-      if (this.clinkCooldown <= 0) {
-        this.clinkCooldown = 0.7;
-        sound.playClink();
-        this.addFloatingText(targetCol + 0.5, targetRow + 0.3, 'Bedrock!', '#b8afc7');
+    const candidates: Array<[number, number]> = [];
+    while (q.length > 0) {
+      const [c, r] = q.shift()!;
+      if (Math.abs(c - targetCol) + Math.abs(r - targetRow) === 1) {
+        candidates.push([c, r]);
       }
-      return;
-    }
-
-    const drillTier = p.upgrades.drill;
-    if (tile.minDrillTier > drillTier) {
-      if (this.clinkCooldown <= 0) {
-        this.clinkCooldown = 0.7;
-        sound.playClink();
-        this.setEmote('sweat', 1.2);
-        this.addFloatingText(
-          targetCol + 0.5,
-          targetRow + 0.2,
-          `Need Drill Lv.${tile.minDrillTier}`,
-          '#ff9292'
-        );
-      }
-      return;
-    }
-
-    if (p.fuel <= 0 && !this.isOnSurface() && p.feverTimer <= 0) {
-      return;
-    }
-
-    p.state = 'digging';
-    p.digStartX = p.x;
-    p.digStartY = p.y;
-    p.digTargetCol = targetCol;
-    p.digTargetRow = targetRow;
-    p.digProgress = 0;
-    p.digDir = dir;
-    p.vx = 0;
-    p.vy = 0;
-    p.digDuration = Math.max(0.09, tile.hardness / this.getDrillPower());
-  }
-
-  private updateDigging(dt: number): void {
-    const p = this.player;
-    const tile = this.grid[p.digTargetRow]?.[p.digTargetCol];
-    if (!tile || tile.kind === 'empty') {
-      p.state = 'free';
-      return;
-    }
-
-    p.digProgress += dt / p.digDuration;
-    sound.playDigTick(Math.min(1, p.digProgress));
-
-    if (p.feverTimer <= 0) {
-      p.fuel = Math.max(0, p.fuel - 1.45 * dt);
-    }
-
-    const t = Math.min(1, p.digProgress);
-    const ease = t * t * (3 - 2 * t);
-    p.x = p.digStartX + (p.digTargetCol - p.digStartX) * ease;
-    p.y = p.digStartY + (p.digTargetRow - p.digStartY) * ease;
-
-    // Bouncy squash/stretch pulse while drilling
-    const pulse = Math.sin(p.animTime * 28) * 0.08;
-    p.scaleX = p.digDir === 'down' ? 1 + pulse : 1 - pulse;
-    p.scaleY = p.digDir === 'down' ? 1 - pulse : 1 + pulse;
-
-    if (Math.random() < 0.48) {
-      const col = BIOMES[tile.biome].tileColors.accent;
-      this.particles.push({
-        x: p.digTargetCol + 0.5 + (Math.random() - 0.5) * 0.4,
-        y: p.digTargetRow + 0.5 + (Math.random() - 0.5) * 0.4,
-        vx: (Math.random() - 0.5) * 3.5,
-        vy: -1.5 - Math.random() * 2.5,
-        size: 3,
-        color: col,
-        life: 0.28,
-        maxLife: 0.28,
-        gravity: 9
-      });
-    }
-
-    if (p.digProgress >= 1) {
-      this.completeDig(p.digTargetCol, p.digTargetRow);
-      p.x = p.digTargetCol;
-      p.y = p.digTargetRow;
-      p.state = 'free';
-      p.grounded = false;
-      p.scaleX = 1.15;
-      p.scaleY = 0.88;
-    }
-  }
-
-  private completeDig(col: number, row: number): void {
-    const tile = this.grid[row][col];
-    const p = this.player;
-    const biomeCfg = BIOMES[tile.biome];
-
-    // Snapshot & clear first (prevents infinite recursion if TNT blasts neighbors)
-    const kind = tile.kind;
-    const ore = tile.ore;
-    const relic = tile.relic;
-    const biome = tile.biome;
-
-    tile.kind = 'empty';
-    tile.ore = undefined;
-    tile.relic = undefined;
-    tile.prop = undefined;
-
-    for (let i = 0; i < 8; i++) {
-      this.particles.push({
-        x: col + 0.5,
-        y: row + 0.5,
-        vx: (Math.random() - 0.5) * 5.2,
-        vy: -1.2 - Math.random() * 3.8,
-        size: i % 2 === 0 ? 4 : 3,
-        color: i % 3 === 0 ? biomeCfg.tileColors.highlight : biomeCfg.tileColors.base,
-        life: 0.38,
-        maxLife: 0.38,
-        gravity: 11
-      });
-    }
-
-    this.triggerShake(0.08, 2.2);
-    sound.playBlockBreak();
-    this.advanceQuest('dig_blocks', 1);
-
-    if (kind === 'gas') {
-      for (let i = 0; i < 12; i++) {
-        this.particles.push({
-          x: col + 0.5,
-          y: row + 0.5,
-          vx: (Math.random() - 0.5) * 4.5,
-          vy: (Math.random() - 0.5) * 4.5,
-          size: 5,
-          color: '#5be38c',
-          life: 0.55,
-          maxLife: 0.55,
-          gravity: -1.5
-        });
-      }
-      this.applyDamage(14, 'Gas Puff!');
-    } else if (kind === 'lava') {
-      for (let i = 0; i < 12; i++) {
-        this.particles.push({
-          x: col + 0.5,
-          y: row + 0.5,
-          vx: (Math.random() - 0.5) * 5,
-          vy: -1 - Math.random() * 4,
-          size: 4,
-          color: i % 2 === 0 ? '#ff7b29' : '#ffe066',
-          life: 0.45,
-          maxLife: 0.45,
-          gravity: 8
-        });
-      }
-      this.applyDamage(24, 'Hot Magma!');
-    } else if (kind === 'geode') {
-      this.openGeode(col, row, biome);
-    } else if (kind === 'chest') {
-      this.openChest(col, row, biome);
-    } else if (kind === 'tnt') {
-      this.detonateTntAt(col, row);
-    } else if (kind === 'lantern') {
-      p.fuel = Math.min(p.maxFuel, p.fuel + p.maxFuel * 0.35);
-      p.hull = Math.min(p.maxHull, p.hull + p.maxHull * 0.2);
-      this.addFeverCharge(35);
-      sound.playRefuel();
-      this.setEmote('heart', 1.4);
-      this.addFloatingText(col + 0.5, row + 0.1, '+Fuel & Warmth!', '#ffe066');
-      for (let i = 0; i < 12; i++) {
-        this.particles.push({
-          x: col + 0.5,
-          y: row + 0.5,
-          vx: (Math.random() - 0.5) * 4.5,
-          vy: -1.5 - Math.random() * 3,
-          size: 4,
-          color: '#ffe066',
-          life: 0.5,
-          maxLife: 0.5,
-          gravity: 4
-        });
-      }
-    }
-
-    if (ore) {
-      this.collectOre(ore, col + 0.5, row + 0.25);
-    }
-
-    if (relic && !p.relicsFound.includes(relic)) {
-      this.collectRelic(relic, col, row);
-    }
-  }
-
-  private openGeode(col: number, row: number, biome: Tile['biome']): void {
-    const p = this.player;
-    this.hitstopTimer = 0.04;
-    this.triggerShake(0.18, 4.5);
-    sound.playGeodeCrack();
-    this.setEmote('sparkle', 1.6);
-
-    const biomeCfg = BIOMES[biome];
-    const dustBonus = Math.round(25 * biomeCfg.hardnessMult);
-    p.coins += dustBonus;
-    p.totalEarned += dustBonus;
-    this.addFeverCharge(35);
-    this.bumpCombo();
-
-    // Award 2 random biome ores
-    const maxCargo = this.getMaxCargo();
-    const rewardCount = 2;
-    for (let i = 0; i < rewardCount; i++) {
-      const pick = biomeCfg.ores[Math.floor(Math.random() * biomeCfg.ores.length)].id;
-      const cfg = ORES[pick];
-      if (p.cargo.length < maxCargo) {
-        p.cargo.push(pick);
-        this.advanceQuest('mine_ore', 1, pick);
-      } else {
-        p.coins += Math.round(cfg.value * 0.6);
-        p.totalEarned += Math.round(cfg.value * 0.6);
-      }
-      this.spawnOrb(col + 0.5, row + 0.5, cfg.color, cfg.light, 'player');
-    }
-
-    for (let i = 0; i < 16; i++) {
-      this.particles.push({
-        x: col + 0.5,
-        y: row + 0.5,
-        vx: (Math.random() - 0.5) * 6.5,
-        vy: -2 - Math.random() * 4,
-        size: 4,
-        color: i % 2 === 0 ? '#c77dff' : '#72efdd',
-        life: 0.5,
-        maxLife: 0.5,
-        gravity: 9
-      });
-    }
-
-    this.addFloatingText(col + 0.5, row, `GEODE! +$${dustBonus} +2 Gems`, '#e0aaff');
-    this.advanceQuest('crack_geode', 1);
-  }
-
-  private openChest(col: number, row: number, biome: Tile['biome']): void {
-    const p = this.player;
-    this.hitstopTimer = 0.045;
-    this.triggerShake(0.2, 5.0);
-    sound.playChestOpen();
-    this.setEmote('heart', 1.7);
-
-    const mult = BIOMES[biome].hardnessMult;
-    const coinReward = Math.round(65 * mult * mult);
-    p.coins += coinReward;
-    p.totalEarned += coinReward;
-    this.addFeverCharge(40);
-    this.bumpCombo();
-
-    let itemMsg = '';
-    if (Math.random() < 0.45) {
-      const gift: ConsumableKey = Math.random() < 0.6 ? 'bomb' : 'repair';
-      p.items[gift] += 1;
-      itemMsg = ` +1 ${CONSUMABLES[gift].name}!`;
-    }
-
-    for (let i = 0; i < 8; i++) {
-      this.spawnOrb(col + 0.5, row + 0.4, '#ffd43b', '#ffffff', 'hud_coins');
-    }
-
-    this.addFloatingText(col + 0.5, row - 0.1, `TREASURE +$${coinReward}${itemMsg}`, '#ffd43b');
-  }
-
-  private detonateTntAt(cc: number, cr: number): void {
-    const p = this.player;
-    this.hitstopTimer = 0.045;
-    this.triggerShake(0.26, 6.5);
-    sound.playBomb();
-    this.setEmote('boom', 1.5);
-
-    const queue: Array<[number, number]> = [[cc, cr]];
-    const visited = new Set<string>([`${cc},${cr}`]);
-
-    while (queue.length > 0) {
-      const [bx, by] = queue.shift()!;
-      for (let i = 0; i < 14; i++) {
-        this.particles.push({
-          x: bx + 0.5,
-          y: by + 0.5,
-          vx: (Math.random() - 0.5) * 9,
-          vy: (Math.random() - 0.5) * 9,
-          size: i % 2 === 0 ? 5 : 3,
-          color: i % 3 === 0 ? '#ffe066' : '#ff6b4a',
-          life: 0.46,
-          maxLife: 0.46,
-          gravity: 6
-        });
-      }
-
-      for (let dr = -1; dr <= 1; dr++) {
-        for (let dc = -1; dc <= 1; dc++) {
-          const r = by + dr;
-          const c = bx + dc;
-          if (r < 0 || r >= WORLD_DEPTH - 1 || c <= 0 || c >= WORLD_WIDTH - 1) continue;
-          const key = `${c},${r}`;
-          const t = this.grid[r][c];
-          if (t.kind === 'empty' || t.kind === 'bedrock') continue;
-
-          const wasTnt = t.kind === 'tnt';
-          const wasGeode = t.kind === 'geode';
-          const wasChest = t.kind === 'chest';
-          const tBiome = t.biome;
-          const tOre = t.ore;
-          const tRelic = t.relic;
-
-          t.kind = 'empty';
-          t.ore = undefined;
-          t.relic = undefined;
-          t.prop = undefined;
-          this.advanceQuest('dig_blocks', 1);
-
-          if (wasTnt && !visited.has(key)) {
-            visited.add(key);
-            queue.push([c, r]);
-          } else if (wasGeode) {
-            this.openGeode(c, r, tBiome);
-          } else if (wasChest) {
-            this.openChest(c, r, tBiome);
-          }
-          if (tOre) {
-            this.collectOre(tOre, c + 0.5, r + 0.25);
-          }
-          if (tRelic && !p.relicsFound.includes(tRelic)) {
-            this.collectRelic(tRelic, c, r);
-          }
+      for (const [dc, dr] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1]
+      ]) {
+        const nc = c + dc;
+        const nr = r + dr;
+        if (nc < 0 || nc >= GRID_COLS || nr < 0 || nr >= this.rows) continue;
+        if (visited[nr][nc]) continue;
+        if (this.grid[nr][nc].kind === 'empty') {
+          visited[nr][nc] = 1;
+          q.push([nc, nr]);
         }
       }
     }
-
-    this.addFloatingText(cc + 0.5, cr - 0.1, 'BOOM!', '#ffe066');
+    if (candidates.length === 0) return null;
+    // Prefer standing above or beside target block
+    candidates.sort((a, b) => a[1] - b[1]);
+    return candidates[0];
   }
 
-  private collectRelic(relic: keyof typeof RELICS, col: number, row: number): void {
-    const p = this.player;
-    const cfg = RELICS[relic];
-    p.relicsFound.push(relic);
-    p.coins += cfg.bonus;
-    p.totalEarned += cfg.bonus;
-    sound.playRelic();
-    this.setEmote('star', 2.0);
-    this.showToast(`RELIC FOUND: ${cfg.name}!`, `Museum bounty +$${cfg.bonus}`, '#ffd43b', 4.0);
-    this.addFloatingText(col + 0.5, row + 0.1, `+$${cfg.bonus} RELIC!`, '#ffd43b');
-    this.advanceQuest('find_relic', 1);
-    this.saveToStorage();
-  }
+  public recomputeReachable(): void {
+    this.reachable.clear();
+    const visited = Array.from({ length: this.rows }, () => new Uint8Array(GRID_COLS));
+    const q: Array<[number, number]> = [[this.mochiCol, this.mochiRow]];
+    visited[this.mochiRow][this.mochiCol] = 1;
 
-  private collectOre(oreId: OreId, wx: number, wy: number): void {
-    const p = this.player;
-    const cfg = ORES[oreId];
-    const maxCargo = this.getMaxCargo();
-
-    this.bumpCombo();
-    this.addFeverCharge(18);
-    this.advanceQuest('mine_ore', 1, oreId);
-
-    if (p.cargo.length < maxCargo) {
-      p.cargo.push(oreId);
-      sound.playOrePickup(p.combo);
-      this.spawnOrb(wx, wy + 0.25, cfg.color, cfg.light, 'player');
-
-      // Fever bonus coins right away!
-      let label = `+$${cfg.value} ${cfg.name}`;
-      if (p.feverTimer > 0) {
-        const bonus = Math.round(cfg.value * 0.5);
-        p.coins += bonus;
-        p.totalEarned += bonus;
-        label = `+$${cfg.value} (+$${bonus} FEVER!)`;
-      } else if (p.combo >= 3) {
-        label = `${cfg.name} x${p.combo}!`;
-      }
-
-      for (let i = 0; i < 6; i++) {
-        this.particles.push({
-          x: wx,
-          y: wy + 0.25,
-          vx: (Math.random() - 0.5) * 4,
-          vy: -1.5 - Math.random() * 2.5,
-          size: 3,
-          color: cfg.light,
-          life: 0.42,
-          maxLife: 0.42,
-          gravity: 6
-        });
-      }
-      this.addFloatingText(wx, wy, label, cfg.light);
-    } else {
-      sound.playClink();
-      this.setEmote('sweat', 1.2);
-      this.addFloatingText(wx, wy, 'BAG FULL!', '#ffae42');
-    }
-  }
-
-  private bumpCombo(): void {
-    this.player.combo = Math.min(5, this.player.combo + 1);
-    this.player.comboTimer = 3.2;
-  }
-
-  private addFeverCharge(amount: number): void {
-    const p = this.player;
-    if (p.feverTimer > 0) return;
-    p.feverCharge = Math.min(100, p.feverCharge + amount);
-    if (p.feverCharge >= 100) {
-      p.feverCharge = 0;
-      p.feverTimer = 8.0;
-      sound.playFeverStart();
-      this.setEmote('star', 2.0);
-      this.showToast('FEVER DRILL!', '2.2x Speed · Free Fuel · +50% Bonus!', '#ffe066', 3.0);
-    }
-  }
-
-  private advanceQuest(type: QuestGoalType, amount: number, oreId?: OreId): void {
-    const q = this.getActiveQuest();
-    if (!q || q.type !== type) return;
-    if (type === 'mine_ore' && q.oreId && q.oreId !== oreId) return;
-
-    this.player.questProgress += amount;
-    if (this.player.questProgress >= q.target) {
-      this.completeActiveQuest(q);
-    }
-  }
-
-  private advanceQuestAbsolute(type: QuestGoalType, value: number): void {
-    const q = this.getActiveQuest();
-    if (!q || q.type !== type) return;
-    if (value > this.player.questProgress) {
-      this.player.questProgress = value;
-    }
-    if (this.player.questProgress >= q.target) {
-      this.completeActiveQuest(q);
-    }
-  }
-
-  private completeActiveQuest(q: QuestDef): void {
-    const p = this.player;
-    p.coins += q.rewardCoins;
-    p.totalEarned += q.rewardCoins;
-    let bonusLabel = `Reward +$${q.rewardCoins}`;
-    if (q.rewardItem) {
-      p.items[q.rewardItem] += 1;
-      bonusLabel += ` & +1 ${CONSUMABLES[q.rewardItem].name}!`;
-    }
-
-    p.questIndex += 1;
-    p.questProgress = 0;
-
-    // Auto-check depth if the next quest is already a depth target below maxDepthReached
-    const nextQ = this.getActiveQuest();
-    if (nextQ && nextQ.type === 'reach_depth' && p.maxDepthReached > 0) {
-      p.questProgress = Math.min(nextQ.target - 1, p.maxDepthReached);
-    }
-
-    sound.playQuestDone();
-    this.setEmote('heart', 1.8);
-    this.showToast(`QUEST COMPLETE!`, `${q.title} · ${bonusLabel}`, '#5be3a2', 3.4);
-    this.saveToStorage();
-    this.onStateChange?.();
-  }
-
-  private checkMilestones(depth: number): void {
-    const p = this.player;
-    for (const cp of ELEVATOR_CHECKPOINTS) {
-      if (depth >= cp && !p.unlockedCheckpoints.includes(cp)) {
-        p.unlockedCheckpoints.push(cp);
-        p.unlockedCheckpoints.sort((a, b) => a - b);
-        const biome = getBiomeForRow(cp);
-        sound.playMilestone();
-        this.showToast(
-          `ELEVATOR ${cp}m UNLOCKED!`,
-          `Welcome to ${biome.name}`,
-          biome.badgeColor,
-          3.6
-        );
-        this.saveToStorage();
-      }
-    }
-
-    if (depth >= 145 && this.lastMilestoneDepth < 145) {
-      sound.playRelic();
-      this.showToast('STARLIGHT CORE REACHED!', 'You reached the heart of the earth!', '#ff7a59', 4.5);
-    }
-    this.lastMilestoneDepth = Math.max(this.lastMilestoneDepth, depth);
-  }
-
-  private handleSurfaceProximity(): void {
-    if (this.surfaceCooldown > 0) return;
-    const building = this.getNearbyBuilding();
-    if (!building) return;
-
-    if (building === 'oreStand' && this.player.cargo.length > 0) {
-      this.sellCargo();
-      this.surfaceCooldown = 0.5;
-    } else if (building === 'fuelPump' && this.player.fuel < this.player.maxFuel - 1) {
-      this.refuel();
-      this.surfaceCooldown = 0.6;
-    }
-  }
-
-  public sellCargo(): number {
-    const p = this.player;
-    if (p.cargo.length === 0) return 0;
-
-    const count = p.cargo.length;
-    const value = this.getCargoValue();
-    p.cargo = [];
-    p.coins += value;
-    p.totalEarned += value;
-    sound.playSellCoins(count);
-    this.setEmote('heart', 1.5);
-    for (let i = 0; i < Math.min(10, count + 2); i++) {
-      this.spawnOrb(p.x + 0.5, p.y + 0.3, '#ffd43b', '#ffffff', 'hud_coins');
-    }
-    this.addFloatingText(p.x + 0.5, p.y - 0.1, `+$${value}!`, '#ffd43b');
-    this.advanceQuest('sell_coins', value);
-    this.saveToStorage();
-    this.onStateChange?.();
-    return value;
-  }
-
-  public refuel(): boolean {
-    const p = this.player;
-    const missing = p.maxFuel - p.fuel;
-    if (missing < 0.5) return false;
-
-    const cost = Math.ceil(missing * 0.2);
-    if (p.coins >= cost) {
-      p.coins -= cost;
-      p.fuel = p.maxFuel;
-      sound.playRefuel();
-      this.addFloatingText(p.x + 0.5, p.y - 0.1, `Refueled -$${cost}`, '#5be3a2');
-    } else if (p.coins > 0) {
-      const affordableFuel = Math.min(missing, p.coins * 5);
-      p.fuel = Math.min(p.maxFuel, p.fuel + affordableFuel);
-      this.addFloatingText(p.x + 0.5, p.y - 0.1, `Fuel +${Math.round(affordableFuel)}L`, '#5be3a2');
-      p.coins = 0;
-      sound.playRefuel();
-    } else {
-      const emergencyTarget = Math.max(p.fuel, p.maxFuel * 0.65);
-      if (emergencyTarget > p.fuel + 0.5) {
-        p.fuel = emergencyTarget;
-        sound.playRefuel();
-        this.addFloatingText(p.x + 0.5, p.y - 0.1, 'Free Emergency Fuel!', '#78f5ff');
-      } else {
-        return false;
-      }
-    }
-
-    if (p.hull < p.maxHull * 0.6) {
-      p.hull = Math.min(p.maxHull, Math.round(p.maxHull * 0.6));
-    }
-
-    this.saveToStorage();
-    this.onStateChange?.();
-    return true;
-  }
-
-  public buyUpgrade(key: UpgradeKey): boolean {
-    const p = this.player;
-    const curLv = p.upgrades[key];
-    if (curLv >= 6) return false;
-    const cost = UPGRADES[key].costs[curLv];
-    if (p.coins < cost) return false;
-
-    p.coins -= cost;
-    p.upgrades[key] = curLv + 1;
-    p.totalUpgradesBought += 1;
-
-    if (key === 'fuel') {
-      p.maxFuel = UPGRADES.fuel.values[curLv];
-      p.fuel = p.maxFuel;
-    } else if (key === 'hull') {
-      const prevMax = p.maxHull;
-      p.maxHull = UPGRADES.hull.values[curLv];
-      p.hull = Math.min(p.maxHull, p.hull + (p.maxHull - prevMax));
-    }
-
-    sound.playUpgrade();
-    this.setEmote('sparkle', 1.6);
-    this.showToast(`${UPGRADES[key].name} Lv.${curLv + 1}!`, UPGRADES[key].labels[curLv], '#78f5ff', 2.4);
-    this.advanceQuest('buy_upgrade', 1);
-    this.saveToStorage();
-    this.onStateChange?.();
-    return true;
-  }
-
-  public buyConsumable(key: ConsumableKey): boolean {
-    const p = this.player;
-    const cfg = CONSUMABLES[key];
-    if (p.coins < cfg.cost) return false;
-    p.coins -= cfg.cost;
-    p.items[key] += 1;
-    sound.playUpgrade();
-    this.saveToStorage();
-    this.onStateChange?.();
-    return true;
-  }
-
-  public useBomb(): boolean {
-    const p = this.player;
-    if (p.items.bomb <= 0) return false;
-    p.items.bomb -= 1;
-
-    const cc = Math.floor(p.x + 0.5);
-    const cr = Math.floor(p.y + 0.5);
-    this.detonateTntAt(cc, cr);
-    this.saveToStorage();
-    this.onStateChange?.();
-    return true;
-  }
-
-  public useWarp(): boolean {
-    const p = this.player;
-    if (p.items.warp <= 0 || this.isOnSurface()) return false;
-    p.items.warp -= 1;
-    p.state = 'free';
-    p.x = SPAWN_X;
-    p.y = SPAWN_Y;
-    p.vx = 0;
-    p.vy = 0;
-    p.grounded = true;
-    sound.playMilestone();
-    this.setEmote('sparkle', 1.4);
-    this.addFloatingText(SPAWN_X + 0.5, SPAWN_Y - 0.2, 'Warped Home!', '#78f5ff');
-    this.saveToStorage();
-    this.onStateChange?.();
-    return true;
-  }
-
-  public useRepair(): boolean {
-    const p = this.player;
-    if (p.items.repair <= 0 || p.hull >= p.maxHull) return false;
-    p.items.repair -= 1;
-    p.hull = Math.min(p.maxHull, p.hull + 60);
-    sound.playRefuel();
-    this.setEmote('heart', 1.3);
-    this.addFloatingText(p.x + 0.5, p.y - 0.1, '+60 Hull HP', '#5be3a2');
-    this.saveToStorage();
-    this.onStateChange?.();
-    return true;
-  }
-
-  public useElevator(targetDepth: number): boolean {
-    const p = this.player;
-    if (!p.unlockedCheckpoints.includes(targetDepth)) return false;
-
-    const col = 15;
-    const landRow = Math.min(WORLD_DEPTH - 2, Math.max(1, targetDepth - 1));
-    for (let r = landRow - 1; r <= landRow; r++) {
-      if (r >= 0 && r < WORLD_DEPTH - 1) {
-        const t = this.grid[r][col];
-        if (t.kind !== 'bedrock') {
-          t.kind = 'empty';
-          t.ore = undefined;
-          t.relic = undefined;
-          t.prop = undefined;
+    while (q.length > 0) {
+      const [c, r] = q.shift()!;
+      for (const [dc, dr] of [
+        [1, 0],
+        [-1, 0],
+        [0, 1],
+        [0, -1]
+      ]) {
+        const nc = c + dc;
+        const nr = r + dr;
+        if (nc < 0 || nc >= GRID_COLS || nr < 0 || nr >= this.rows) continue;
+        const cell = this.grid[nr][nc];
+        if (cell.kind === 'empty') {
+          if (!visited[nr][nc]) {
+            visited[nr][nc] = 1;
+            q.push([nc, nr]);
+          }
+        } else {
+          this.reachable.add(`${nc},${nr}`);
         }
       }
     }
-
-    p.state = 'free';
-    p.x = col;
-    p.y = landRow;
-    p.vx = 0;
-    p.vy = 0;
-    p.grounded = false;
-    sound.playMilestone();
-    this.addFloatingText(col + 0.5, landRow - 0.2, `Arrived ${targetDepth}m!`, '#78f5ff');
-    this.saveToStorage();
-    this.onStateChange?.();
-    return true;
   }
 
-  private applyDamage(amount: number, reason: string): void {
-    const p = this.player;
-    p.hull = Math.max(0, p.hull - amount);
-    p.hurtFlash = 0.28;
-    sound.playHurt();
-    this.setEmote('sweat', 1.2);
-    this.triggerShake(0.18, 4.2);
-    this.addFloatingText(p.x + 0.5, p.y - 0.15, `${reason} -${amount}HP`, '#ff6b6b');
-  }
-
-  private triggerRescue(reason: string): void {
-    const p = this.player;
-    const lost = Math.floor(p.cargo.length * 0.25);
-    if (lost > 0) {
-      p.cargo.splice(p.cargo.length - lost, lost);
-    }
-    p.state = 'free';
-    p.x = SPAWN_X;
-    p.y = SPAWN_Y;
-    p.vx = 0;
-    p.vy = 0;
-    p.grounded = true;
-    p.fuel = Math.max(p.fuel, Math.round(p.maxFuel * 0.6));
-    p.hull = Math.max(30, Math.round(p.maxHull * 0.8));
-    this.outOfFuelTimer = 0;
-
-    sound.playHurt();
-    this.setEmote('sweat', 1.6);
-    this.showToast(
-      `Rescue Drone Lifted You!`,
-      lost > 0 ? `${reason} Dropped ${lost} ore on the way up.` : `${reason} Safe back at camp.`,
-      '#ff8787',
-      3.8
-    );
-    this.saveToStorage();
-    this.onStateChange?.();
-  }
-
-  public resetWorld(): void {
-    try {
-      localStorage.removeItem(SAVE_STORAGE_KEY);
-    } catch {
-      // ignore
-    }
-    this.seed = Math.floor(Date.now() % 1000000) + 2026;
-    this.grid = generateWorld(this.seed);
-    this.player = this.createFreshPlayer();
-    this.particles = [];
-    this.floatingTexts = [];
-    this.flyingOrbs = [];
-    this.lastMilestoneDepth = 0;
-    this.showToast('Fresh Mine Ready!', 'Crack geodes, find relics & dig deep!', '#78f5ff', 3.0);
-    this.saveToStorage();
-    this.onStateChange?.();
-  }
-
-  public saveToStorage(): void {
-    try {
-      const p = this.player;
-      const data: SaveData = {
-        version: 2,
-        seed: this.seed,
-        diffs: serializeWorldDiffs(this.seed, this.grid),
-        player: {
-          x: Math.round(p.x * 100) / 100,
-          y: Math.round(p.y * 100) / 100,
-          fuel: Math.round(p.fuel * 10) / 10,
-          hull: Math.round(p.hull),
-          cargo: p.cargo,
-          coins: p.coins,
-          upgrades: p.upgrades,
-          items: p.items,
-          relicsFound: p.relicsFound,
-          maxDepthReached: p.maxDepthReached,
-          unlockedCheckpoints: p.unlockedCheckpoints,
-          totalEarned: p.totalEarned,
-          questIndex: p.questIndex,
-          questProgress: p.questProgress,
-          totalUpgradesBought: p.totalUpgradesBought,
-          feverCharge: Math.round(p.feverCharge)
-        }
-      };
-      localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(data));
-    } catch {
-      // ignore
+  private awardCoins(base: number, x: number, y: number, floatText: boolean): void {
+    const val = Math.max(1, Math.round(base * this.getGreedMult()));
+    this.runCoins += val;
+    this.totalCoins += val;
+    if (floatText) {
+      this.addFloatingText(x, y, `+$${val}`, '#ffe066', 0.95);
     }
   }
 
-  private loadFromStorage(): SaveData | null {
-    try {
-      const raw = localStorage.getItem(SAVE_STORAGE_KEY);
-      if (!raw) return null;
-      const parsed = JSON.parse(raw) as SaveData;
-      if (!parsed || parsed.version !== 2 || typeof parsed.seed !== 'number') return null;
-      return parsed;
-    } catch {
-      return null;
+  private spawnBurst(x: number, y: number, color: string, count: number): void {
+    for (let i = 0; i < count; i++) {
+      const ang = (Math.PI * 2 * i) / count + Math.random() * 0.4;
+      const spd = 2.2 + Math.random() * 4.5;
+      this.particles.push({
+        x,
+        y,
+        vx: Math.cos(ang) * spd,
+        vy: Math.sin(ang) * spd - 1.5,
+        size: i % 2 === 0 ? 5 : 3.5,
+        color,
+        life: 0.42,
+        maxLife: 0.42,
+        gravity: 10
+      });
     }
   }
 
-  private setEmote(icon: EmoteBubble['icon'], duration = 1.4): void {
-    this.player.emote = { icon, life: duration, maxLife: duration };
-  }
-
-  private spawnOrb(
+  private addFloatingText(
     x: number,
     y: number,
+    text: string,
     color: string,
-    highlight: string,
-    target: FlyingOrb['target']
+    scale = 1
   ): void {
-    this.flyingOrbs.push({
+    this.floatingTexts.push({
       x,
       y,
-      vx: (Math.random() - 0.5) * 4.5,
-      vy: -2.5 - Math.random() * 2.5,
+      text,
       color,
-      highlight,
-      target,
-      life: 0.45,
-      maxLife: 0.45,
-      size: target === 'hud_coins' ? 6 : 5
+      life: 1.0,
+      maxLife: 1.0,
+      vy: -1.15,
+      scale
     });
-  }
-
-  private updateFlyingOrbs(dt: number): void {
-    const p = this.player;
-    for (let i = this.flyingOrbs.length - 1; i >= 0; i--) {
-      const orb = this.flyingOrbs[i];
-      orb.life -= dt;
-      if (orb.life <= 0) {
-        this.flyingOrbs.splice(i, 1);
-        continue;
-      }
-      if (orb.target === 'player') {
-        const tx = p.x + 0.5;
-        const ty = p.y + 0.4;
-        orb.vx += (tx - orb.x) * 28 * dt;
-        orb.vy += (ty - orb.y) * 28 * dt;
-      } else {
-        orb.vy -= 14 * dt;
-      }
-      orb.x += orb.vx * dt;
-      orb.y += orb.vy * dt;
-    }
   }
 
   private triggerShake(duration: number, power: number): void {
@@ -1296,23 +1031,7 @@ export class GameEngine {
     this.shakePower = Math.max(this.shakePower, power);
   }
 
-  private addFloatingText(x: number, y: number, text: string, color: string): void {
-    this.floatingTexts.push({
-      x,
-      y,
-      text,
-      color,
-      life: 1.15,
-      maxLife: 1.15,
-      vy: -1.1
-    });
-  }
-
-  public showToast(title: string, subtitle: string, color: string, duration = 3.0): void {
-    this.toast = { title, subtitle, color, life: duration, maxLife: duration };
-  }
-
-  private updateParticles(dt: number): void {
+  private updateEffects(dt: number): void {
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const pt = this.particles[i];
       pt.life -= dt;
@@ -1324,9 +1043,7 @@ export class GameEngine {
       pt.x += pt.vx * dt;
       pt.y += pt.vy * dt;
     }
-  }
 
-  private updateFloatingTexts(dt: number): void {
     for (let i = this.floatingTexts.length - 1; i >= 0; i--) {
       const ft = this.floatingTexts[i];
       ft.life -= dt;
@@ -1335,6 +1052,71 @@ export class GameEngine {
         continue;
       }
       ft.y += ft.vy * dt;
+    }
+
+    for (let i = this.lasers.length - 1; i >= 0; i--) {
+      this.lasers[i].life -= dt;
+      if (this.lasers[i].life <= 0) this.lasers.splice(i, 1);
+    }
+
+    for (let i = this.shockwaves.length - 1; i >= 0; i--) {
+      const sw = this.shockwaves[i];
+      sw.life -= dt;
+      if (sw.life <= 0) {
+        this.shockwaves.splice(i, 1);
+        continue;
+      }
+      const p = 1 - sw.life / sw.maxLife;
+      sw.radius = 0.25 + (sw.maxRadius - 0.25) * p;
+    }
+  }
+
+  public getActivePerkList(): Array<{ id: PerkId; count: number; name: string; badge: string; color: string }> {
+    const out: Array<{ id: PerkId; count: number; name: string; badge: string; color: string }> = [];
+    for (const id of PERK_ORDER) {
+      const count = this.activePerks[id] || 0;
+      if (count > 0) {
+        out.push({
+          id,
+          count,
+          name: PERKS[id].name,
+          badge: PERKS[id].badge,
+          color: PERKS[id].color
+        });
+      }
+    }
+    return out;
+  }
+
+  public saveToStorage(): void {
+    try {
+      const data: SaveData = {
+        version: 1,
+        totalCoins: this.totalCoins,
+        bestStage: this.bestStage,
+        unlockedCheckpoints: this.unlockedCheckpoints,
+        upgrades: this.upgrades
+      };
+      localStorage.setItem(SAVE_STORAGE_KEY, JSON.stringify(data));
+    } catch {
+      // ignore
+    }
+  }
+
+  private loadFromStorage(): void {
+    try {
+      const raw = localStorage.getItem(SAVE_STORAGE_KEY);
+      if (!raw) return;
+      const parsed = JSON.parse(raw) as SaveData;
+      if (!parsed || parsed.version !== 1) return;
+      this.totalCoins = parsed.totalCoins ?? 0;
+      this.bestStage = Math.max(1, parsed.bestStage ?? 1);
+      this.unlockedCheckpoints = Array.isArray(parsed.unlockedCheckpoints) && parsed.unlockedCheckpoints.length > 0
+        ? parsed.unlockedCheckpoints
+        : [1];
+      this.upgrades = { ...this.upgrades, ...parsed.upgrades };
+    } catch {
+      // ignore
     }
   }
 }

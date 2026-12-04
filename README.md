@@ -1,6 +1,6 @@
-# Tiny Delver
+# Mochi Mine
 
-A cozy, mobile-first 2D pixel-art mining adventure built with HTML5 Canvas, TypeScript, and Vite (PWA).
+A kawaii chibi animal tap-to-dig action-puzzle miner starring **Mochi the Red Panda**, built for one-thumb mobile portrait play (HTML5 Canvas + TypeScript + Vite PWA).
 
 ## Play Online
 
@@ -12,16 +12,13 @@ Play directly in your phone or desktop browser via GitHub Pages:
 - **iOS Safari:** Tap **Share → Add to Home Screen** for full-screen portrait play.
 - **Android Chrome:** Tap the browser menu **→ Install app** (or **Add to Home screen**).
 
-## Controls
+## How to Play
 
-- **Mobile / Touch:** Drag anywhere on the screen with one thumb to walk, drill left/right/down, and fire your jetpack upward.
-- **Desktop / Keyboard:** `Arrow Keys` or `WASD` to move/dig/fly, `B` for Mega Bomb, `T` for Warp Whistle, `R` for Patch Kit.
-
-## Features
-
-- **5 Underground Biomes:** Topsoil, Clay & Copper, Moss Caverns, Crystal Vaults, and Magma Core down to 225m.
-- **Upgradeable Gear:** Upgrade your Turbo Drill, Fuel Tank, Ore Backpack, Thruster Pack, and Armor & Headlamp at the Surface Camp.
-- **8 Buried Relics & Elevator Checkpoints:** Unlock fast-travel elevator stops at `25m`, `60m`, `105m`, and `155m`, and auto-save progress locally.
+- **Tap-to-Dig:** Tap any glowing reachable block to hop Mochi over and swing your pickaxe.
+- **Falling Gem Cascades:** Gravity drops gems and boulders above—connecting **3+ matching candy gems** triggers cascading chain combos (`x2`, `x3`, `x4`+)!
+- **Power Blocks & Critters:** Trigger **Bomb Crates** (`3×3` / `5×5`), **Drill Rockets** (full row or column), **Rainbow Star Gems**, **Energy Berries** (`+3 Swings`), **Treasure Chests**, and squish sleepy **Pebble Slimes** & **Crystal Beetles** with falling boulders or cascades.
+- **Infinite Stage Ladder & World Bosses:** Reach the **Golden Vault** at the bottom of each stage—and face a **World Boss** every 5th stage across **Clover Meadow**, **Candy Crystal Caves**, **Glowshroom Hollow**, and **Starlight Magma Palace**.
+- **Roguelite Perks & Camp Upgrades:** Pick **1 of 3 stacking perks** after every stage, spend coins at the **Cozy Camp** on permanent gear upgrades, and resume runs from unlocked Biome Checkpoints (`Stage 1, 6, 11, 16...`).
 
 ## Local Development
 

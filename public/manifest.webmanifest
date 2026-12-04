@@ -1,17 +1,17 @@
 {
-  "name": "Tiny Delver",
-  "short_name": "Tiny Delver",
-  "description": "A cozy 2D pixel-art mining adventure built for one-handed mobile play.",
+  "name": "Mochi Mine",
+  "short_name": "Mochi Mine",
+  "description": "A kawaii chibi animal tap-to-dig puzzle miner starring Mochi the Red Panda.",
   "start_url": "./",
   "display": "standalone",
   "orientation": "portrait",
-  "background_color": "#1b1826",
-  "theme_color": "#1b1826",
+  "background_color": "#38212e",
+  "theme_color": "#38212e",
   "icons": [
     {
-      "src": "./icon.svg",
-      "sizes": "any",
-      "type": "image/svg+xml",
+      "src": "./sprites/mochi.png",
+      "sizes": "96x96",
+      "type": "image/png",
       "purpose": "any maskable"
     }
   ]

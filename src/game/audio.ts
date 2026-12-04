@@ -1,11 +1,17 @@
 import { MUTE_STORAGE_KEY } from './config';
 
+// Cozy pentatonic melody notes (C major pentatonic in warm marimba register)
+const BGM_NOTES = [
+  523.25, 659.25, 783.99, 659.25, 880.0, 783.99, 659.25, 587.33,
+  523.25, 587.33, 659.25, 783.99, 1046.5, 880.0, 783.99, 659.25
+];
+
 class SoundManager {
   private ctx: AudioContext | null = null;
   private muted = false;
-  private lastDigTick = 0;
-  private lastJetTick = 0;
   private noiseBuffer: AudioBuffer | null = null;
+  private bgmTimer: number | null = null;
+  private bgmStep = 0;
 
   constructor() {
     try {
@@ -19,17 +25,19 @@ class SoundManager {
     return this.muted;
   }
 
-  public setMuted(val: boolean): void {
-    this.muted = val;
-    try {
-      localStorage.setItem(MUTE_STORAGE_KEY, val ? '1' : '0');
-    } catch {
-      // ignore storage failure
-    }
-  }
-
   public toggleMuted(): boolean {
-    this.setMuted(!this.muted);
+    this.muted = !this.muted;
+    try {
+      localStorage.setItem(MUTE_STORAGE_KEY, this.muted ? '1' : '0');
+    } catch {
+      // ignore
+    }
+    if (this.muted) {
+      this.stopBgm();
+    } else {
+      this.unlock();
+      this.startBgm();
+    }
     return this.muted;
   }
 
@@ -40,21 +48,39 @@ class SoundManager {
         (window as unknown as { webkitAudioContext?: typeof AudioContext }).webkitAudioContext;
       if (!AudioCtx) return;
       this.ctx = new AudioCtx();
-      this.noiseBuffer = this.buildNoiseBuffer(this.ctx);
+      const length = Math.floor(this.ctx.sampleRate * 0.45);
+      const buf = this.ctx.createBuffer(1, length, this.ctx.sampleRate);
+      const ch = buf.getChannelData(0);
+      for (let i = 0; i < length; i++) ch[i] = Math.random() * 2 - 1;
+      this.noiseBuffer = buf;
     }
     if (this.ctx.state === 'suspended') {
       void this.ctx.resume();
     }
+    if (!this.muted) {
+      this.startBgm();
+    }
   }
 
-  private buildNoiseBuffer(ctx: AudioContext): AudioBuffer {
-    const length = Math.floor(ctx.sampleRate * 0.4);
-    const buffer = ctx.createBuffer(1, length, ctx.sampleRate);
-    const data = buffer.getChannelData(0);
-    for (let i = 0; i < length; i++) {
-      data[i] = Math.random() * 2 - 1;
+  public startBgm(): void {
+    if (this.bgmTimer !== null || this.muted) return;
+    this.bgmTimer = window.setInterval(() => {
+      if (this.muted || !this.ctx || this.ctx.state !== 'running') return;
+      const freq = BGM_NOTES[this.bgmStep % BGM_NOTES.length];
+      this.bgmStep++;
+      // Gentle cozy marimba pluck
+      this.tone(freq * 0.5, freq * 0.5, 0.24, 'sine', 0.022);
+      if (this.bgmStep % 4 === 1) {
+        this.tone(freq * 0.25, freq * 0.25, 0.35, 'triangle', 0.02);
+      }
+    }, 380);
+  }
+
+  public stopBgm(): void {
+    if (this.bgmTimer !== null) {
+      clearInterval(this.bgmTimer);
+      this.bgmTimer = null;
     }
-    return buffer;
   }
 
   private ready(): AudioContext | null {
@@ -93,94 +119,22 @@ class SoundManager {
     osc.stop(now + duration + 0.02);
   }
 
-  public playDigTick(progress: number): void {
-    const now = performance.now();
-    if (now - this.lastDigTick < 90) return;
-    this.lastDigTick = now;
-    const base = 150 + progress * 100 + Math.random() * 25;
-    this.tone(base, base * 0.72, 0.055, 'triangle', 0.055);
-  }
-
-  public playBlockBreak(): void {
-    this.tone(210, 82, 0.085, 'triangle', 0.085);
+  public playPickaxe(): void {
+    this.tone(290, 140, 0.07, 'triangle', 0.09);
     this.vibrate(10);
   }
 
-  public playOrePickup(combo: number): void {
-    const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5];
-    const idx = Math.min(pentatonic.length - 1, Math.max(0, combo));
-    const f = pentatonic[idx];
-    this.tone(f, f * 1.15, 0.09, 'triangle', 0.08);
-    this.tone(f * 1.5, f * 1.5, 0.11, 'sine', 0.06, 0.04);
+  public playStoneClack(): void {
+    this.tone(540, 320, 0.075, 'square', 0.045);
     this.vibrate(12);
   }
 
-  public playGeodeCrack(): void {
-    const notes = [659.25, 880, 1046.5, 1318.5, 1567.98];
-    notes.forEach((n, i) => this.tone(n, n * 1.03, 0.14, 'triangle', 0.075, i * 0.04));
-    this.vibrate(25);
-  }
-
-  public playChestOpen(): void {
-    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
-    notes.forEach((n, i) => this.tone(n, n, 0.14, 'square', 0.055, i * 0.055));
-    this.vibrate(30);
-  }
-
-  public playQuestDone(): void {
-    const notes = [587.33, 739.99, 880, 1174.66, 1479.98];
-    notes.forEach((n, i) => this.tone(n, n, 0.15, 'triangle', 0.085, i * 0.06));
-    this.vibrate(35);
-  }
-
-  public playFeverStart(): void {
-    const notes = [523.25, 659.25, 783.99, 1046.5];
-    notes.forEach((n, i) => {
-      this.tone(n, n * 1.05, 0.22, 'triangle', 0.08, i * 0.035);
-      this.tone(n * 1.5, n * 1.5, 0.2, 'sine', 0.05, i * 0.035);
-    });
-    this.vibrate(40);
-  }
-
-  public playCoinPlink(step = 0): void {
-    const f = 987.77 + Math.min(8, step) * 75;
-    this.tone(f, f * 1.1, 0.07, 'sine', 0.05);
-  }
-
-  public playClink(): void {
-    this.tone(920, 620, 0.09, 'triangle', 0.06);
-    this.vibrate(15);
-  }
-
-  public playSellCoins(count: number): void {
-    const steps = Math.min(7, Math.max(2, count));
-    for (let i = 0; i < steps; i++) {
-      const freq = 587 + i * 95;
-      this.tone(freq, freq * 1.12, 0.08, 'triangle', 0.07, i * 0.042);
-    }
-    this.vibrate(20);
-  }
-
-  public playRefuel(): void {
-    this.tone(330, 660, 0.14, 'sine', 0.065);
-  }
-
-  public playUpgrade(): void {
-    const notes = [440, 554.37, 659.25, 880];
-    notes.forEach((n, i) => this.tone(n, n, 0.11, 'triangle', 0.075, i * 0.06));
-    this.vibrate(22);
-  }
-
-  public playRelic(): void {
-    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
-    notes.forEach((n, i) => this.tone(n, n * 1.02, 0.16, 'triangle', 0.09, i * 0.075));
-    this.vibrate(40);
-  }
-
-  public playMilestone(): void {
-    const notes = [392, 523.25, 659.25, 783.99];
-    notes.forEach((n, i) => this.tone(n, n, 0.14, 'triangle', 0.075, i * 0.07));
-    this.vibrate(30);
+  public playCascade(combo: number): void {
+    const scale = [523.25, 587.33, 659.25, 783.99, 880, 1046.5, 1174.66, 1318.51];
+    const base = scale[Math.min(scale.length - 1, Math.max(0, combo - 1))];
+    this.tone(base, base * 1.12, 0.11, 'triangle', 0.09);
+    this.tone(base * 1.5, base * 1.5, 0.12, 'sine', 0.06, 0.04);
+    this.vibrate(14);
   }
 
   public playBomb(): void {
@@ -191,48 +145,66 @@ class SoundManager {
       src.buffer = this.noiseBuffer;
       const filter = ctx.createBiquadFilter();
       filter.type = 'lowpass';
-      filter.frequency.setValueAtTime(520, now);
-      filter.frequency.exponentialRampToValueAtTime(90, now + 0.35);
+      filter.frequency.setValueAtTime(560, now);
+      filter.frequency.exponentialRampToValueAtTime(85, now + 0.36);
       const gain = ctx.createGain();
-      gain.gain.setValueAtTime(0.22, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.36);
+      gain.gain.setValueAtTime(0.24, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.38);
       src.connect(filter);
       filter.connect(gain);
       gain.connect(ctx.destination);
       src.start(now);
-      src.stop(now + 0.38);
+      src.stop(now + 0.4);
     }
-    this.tone(140, 42, 0.25, 'sawtooth', 0.085);
-    this.vibrate(45);
+    this.tone(150, 44, 0.25, 'sawtooth', 0.09);
+    this.vibrate(35);
   }
 
-  public playHurt(): void {
-    this.tone(220, 95, 0.16, 'triangle', 0.09);
+  public playRocket(): void {
+    this.tone(360, 1280, 0.18, 'triangle', 0.085);
+    this.tone(540, 1520, 0.16, 'sine', 0.055, 0.03);
+    this.vibrate(25);
+  }
+
+  public playRainbow(): void {
+    const notes = [659.25, 783.99, 987.77, 1174.66, 1567.98];
+    notes.forEach((n, i) => this.tone(n, n * 1.05, 0.14, 'sine', 0.075, i * 0.035));
     this.vibrate(30);
   }
 
-  public playJetpackTick(): void {
-    const now = performance.now();
-    if (now - this.lastJetTick < 110) return;
-    this.lastJetTick = now;
+  public playSquish(): void {
+    this.tone(420, 220, 0.08, 'sine', 0.09);
+    this.tone(240, 560, 0.1, 'triangle', 0.07, 0.04);
+    this.vibrate(18);
+  }
 
-    const ctx = this.ready();
-    if (!ctx || !this.noiseBuffer) return;
+  public playBerry(): void {
+    this.tone(523.25, 783.99, 0.12, 'triangle', 0.08);
+    this.tone(783.99, 1046.5, 0.14, 'sine', 0.07, 0.06);
+  }
 
-    const t = ctx.currentTime;
-    const src = ctx.createBufferSource();
-    src.buffer = this.noiseBuffer;
-    const filter = ctx.createBiquadFilter();
-    filter.type = 'bandpass';
-    filter.frequency.setValueAtTime(750, t);
-    const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.022, t);
-    gain.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
-    src.connect(filter);
-    filter.connect(gain);
-    gain.connect(ctx.destination);
-    src.start(t);
-    src.stop(t + 0.09);
+  public playBossBonk(): void {
+    this.tone(190, 80, 0.15, 'triangle', 0.11);
+    this.tone(320, 180, 0.12, 'square', 0.05, 0.02);
+    this.vibrate(30);
+  }
+
+  public playVaultClear(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.51];
+    notes.forEach((n, i) => this.tone(n, n, 0.18, 'triangle', 0.09, i * 0.065));
+    this.vibrate(40);
+  }
+
+  public playPerkPick(): void {
+    const notes = [587.33, 739.99, 880, 1174.66];
+    notes.forEach((n, i) => this.tone(n, n, 0.13, 'triangle', 0.08, i * 0.05));
+    this.vibrate(20);
+  }
+
+  public playUpgrade(): void {
+    const notes = [440, 554.37, 659.25, 880];
+    notes.forEach((n, i) => this.tone(n, n, 0.11, 'triangle', 0.075, i * 0.05));
+    this.vibrate(18);
   }
 
   public vibrate(ms: number): void {
@@ -242,7 +214,7 @@ class SoundManager {
         navigator.vibrate(ms);
       }
     } catch {
-      // ignore on unsupported devices
+      // ignore
     }
   }
 }

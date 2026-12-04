@@ -1,141 +1,77 @@
-export type BiomeId = 'topsoil' | 'clay' | 'moss' | 'crystal' | 'magma';
+export type BiomeId = 'meadow' | 'crystal' | 'hollow' | 'starlight';
 
-export type TileKind =
+export type GemColor = 'strawberry' | 'sky' | 'lemon' | 'mint' | 'grape';
+
+export type CellKind =
   | 'empty'
   | 'dirt'
   | 'stone'
+  | 'gem'
   | 'boulder'
-  | 'obsidian'
-  | 'bedrock'
-  | 'gas'
-  | 'lava'
-  | 'geode'
+  | 'bomb'
+  | 'rocket_h'
+  | 'rocket_v'
+  | 'rainbow'
+  | 'berry'
   | 'chest'
-  | 'tnt'
-  | 'lantern';
+  | 'slime'
+  | 'beetle'
+  | 'vault'
+  | 'boss_part';
 
-export type CaveProp = 'shroom' | 'vine' | 'beam' | 'crystal_tuft';
-
-export type OreId =
-  | 'coal'
-  | 'copper'
-  | 'amber'
-  | 'iron'
-  | 'silver'
-  | 'topaz'
-  | 'gold'
-  | 'emerald'
-  | 'moonstone'
-  | 'ruby'
-  | 'sapphire'
-  | 'star_quartz'
-  | 'diamond'
-  | 'sunstone'
-  | 'core_crystal';
-
-export type RelicId =
-  | 'ammonite'
-  | 'golden_acorn'
-  | 'glow_shroom'
-  | 'dino_tooth'
-  | 'ancient_gear'
-  | 'crystal_crown'
-  | 'meteor_shard'
-  | 'earth_heart';
-
-export type UpgradeKey = 'drill' | 'fuel' | 'cargo' | 'jetpack' | 'hull';
-export type ConsumableKey = 'bomb' | 'warp' | 'repair';
-export type CardinalDir = 'left' | 'right' | 'up' | 'down';
-
-export type QuestGoalType =
-  | 'mine_ore'
-  | 'dig_blocks'
-  | 'reach_depth'
-  | 'crack_geode'
-  | 'sell_coins'
-  | 'buy_upgrade'
-  | 'find_relic';
-
-export interface QuestDef {
-  id: string;
-  title: string;
-  type: QuestGoalType;
-  target: number;
-  oreId?: OreId;
-  rewardCoins: number;
-  rewardItem?: ConsumableKey;
-}
-
-export interface Tile {
-  kind: TileKind;
-  biome: BiomeId;
-  ore?: OreId;
-  relic?: RelicId;
-  prop?: CaveProp;
-  hardness: number;
-  minDrillTier: number;
+export interface Cell {
+  id: number;
+  kind: CellKind;
+  hp: number;
+  maxHp: number;
+  color?: GemColor;
   variant: number;
-}
-
-export interface EmoteBubble {
-  icon: 'heart' | 'sparkle' | 'sweat' | 'star' | 'boom';
-  life: number;
-  maxLife: number;
-}
-
-export interface FlyingOrb {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  color: string;
-  highlight: string;
-  target: 'player' | 'hud_coins';
-  life: number;
-  maxLife: number;
-  size: number;
-}
-
-export interface PlayerState {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  facing: -1 | 1;
-  grounded: boolean;
-  state: 'free' | 'digging';
-  digStartX: number;
-  digStartY: number;
-  digTargetCol: number;
-  digTargetRow: number;
-  digProgress: number;
-  digDuration: number;
-  digDir: CardinalDir;
-  fuel: number;
-  maxFuel: number;
-  hull: number;
-  maxHull: number;
-  cargo: OreId[];
-  coins: number;
-  upgrades: Record<UpgradeKey, number>;
-  items: Record<ConsumableKey, number>;
-  relicsFound: RelicId[];
-  maxDepthReached: number;
-  unlockedCheckpoints: number[];
-  totalEarned: number;
-  animTime: number;
-  hurtFlash: number;
+  yOffset: number;
   scaleX: number;
   scaleY: number;
-  combo: number;
-  comboTimer: number;
-  feverCharge: number;
-  feverTimer: number;
-  questIndex: number;
-  questProgress: number;
-  emote: EmoteBubble | null;
-  totalUpgradesBought: number;
+  flash: number;
 }
+
+export type BossSpriteKey = 'boss_slime' | 'boss_crab' | 'boss_shroom' | 'boss_dragon';
+
+export interface BossState {
+  name: string;
+  spriteKey: BossSpriteKey;
+  row: number;
+  col: number;
+  width: number;
+  height: number;
+  hp: number;
+  maxHp: number;
+  hurtFlash: number;
+  bounce: number;
+}
+
+export type PerkId =
+  | 'sweet_cascades'
+  | 'big_boom'
+  | 'rocket_mania'
+  | 'twin_strike'
+  | 'slime_buster'
+  | 'golden_paws'
+  | 'rainbow_luck'
+  | 'bouncy_boots'
+  | 'chain_spark'
+  | 'boss_crusher'
+  | 'mega_magnet'
+  | 'sugar_rush';
+
+export interface PerkDef {
+  id: PerkId;
+  name: string;
+  desc: string;
+  badge: string;
+  color: string;
+}
+
+export type UpgradeKey = 'pickaxe' | 'stamina' | 'luck' | 'greed';
+
+export type ScreenMode = 'camp' | 'playing' | 'perk_pick' | 'run_over';
 
 export interface Particle {
   x: number;
@@ -157,45 +93,33 @@ export interface FloatingText {
   life: number;
   maxLife: number;
   vy: number;
+  scale: number;
 }
 
-export interface ToastBanner {
-  title: string;
-  subtitle: string;
+export interface LaserBeam {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
   color: string;
   life: number;
   maxLife: number;
 }
 
-export interface TileDiff {
-  col: number;
-  row: number;
-  kind: TileKind;
-  ore?: OreId;
-  relic?: RelicId;
-  prop?: CaveProp;
+export interface Shockwave {
+  x: number;
+  y: number;
+  radius: number;
+  maxRadius: number;
+  color: string;
+  life: number;
+  maxLife: number;
 }
 
 export interface SaveData {
   version: number;
-  seed: number;
-  diffs: TileDiff[];
-  player: {
-    x: number;
-    y: number;
-    fuel: number;
-    hull: number;
-    cargo: OreId[];
-    coins: number;
-    upgrades: Record<UpgradeKey, number>;
-    items: Record<ConsumableKey, number>;
-    relicsFound: RelicId[];
-    maxDepthReached: number;
-    unlockedCheckpoints: number[];
-    totalEarned: number;
-    questIndex: number;
-    questProgress: number;
-    totalUpgradesBought: number;
-    feverCharge: number;
-  };
+  totalCoins: number;
+  bestStage: number;
+  unlockedCheckpoints: number[];
+  upgrades: Record<UpgradeKey, number>;
 }

@@ -1,0 +1,18 @@
+{
+  "name": "Tiny Delver",
+  "short_name": "Tiny Delver",
+  "description": "A cozy 2D pixel-art mining adventure built for one-handed mobile play.",
+  "start_url": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#1b1826",
+  "theme_color": "#1b1826",
+  "icons": [
+    {
+      "src": "./icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any maskable"
+    }
+  ]
+}

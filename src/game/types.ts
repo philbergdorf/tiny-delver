@@ -8,7 +8,13 @@ export type TileKind =
   | 'obsidian'
   | 'bedrock'
   | 'gas'
-  | 'lava';
+  | 'lava'
+  | 'geode'
+  | 'chest'
+  | 'tnt'
+  | 'lantern';
+
+export type CaveProp = 'shroom' | 'vine' | 'beam' | 'crystal_tuft';
 
 export type OreId =
   | 'coal'
@@ -41,14 +47,53 @@ export type UpgradeKey = 'drill' | 'fuel' | 'cargo' | 'jetpack' | 'hull';
 export type ConsumableKey = 'bomb' | 'warp' | 'repair';
 export type CardinalDir = 'left' | 'right' | 'up' | 'down';
 
+export type QuestGoalType =
+  | 'mine_ore'
+  | 'dig_blocks'
+  | 'reach_depth'
+  | 'crack_geode'
+  | 'sell_coins'
+  | 'buy_upgrade'
+  | 'find_relic';
+
+export interface QuestDef {
+  id: string;
+  title: string;
+  type: QuestGoalType;
+  target: number;
+  oreId?: OreId;
+  rewardCoins: number;
+  rewardItem?: ConsumableKey;
+}
+
 export interface Tile {
   kind: TileKind;
   biome: BiomeId;
   ore?: OreId;
   relic?: RelicId;
+  prop?: CaveProp;
   hardness: number;
   minDrillTier: number;
   variant: number;
+}
+
+export interface EmoteBubble {
+  icon: 'heart' | 'sparkle' | 'sweat' | 'star' | 'boom';
+  life: number;
+  maxLife: number;
+}
+
+export interface FlyingOrb {
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  color: string;
+  highlight: string;
+  target: 'player' | 'hud_coins';
+  life: number;
+  maxLife: number;
+  size: number;
 }
 
 export interface PlayerState {
@@ -80,6 +125,16 @@ export interface PlayerState {
   totalEarned: number;
   animTime: number;
   hurtFlash: number;
+  scaleX: number;
+  scaleY: number;
+  combo: number;
+  comboTimer: number;
+  feverCharge: number;
+  feverTimer: number;
+  questIndex: number;
+  questProgress: number;
+  emote: EmoteBubble | null;
+  totalUpgradesBought: number;
 }
 
 export interface Particle {
@@ -118,6 +173,7 @@ export interface TileDiff {
   kind: TileKind;
   ore?: OreId;
   relic?: RelicId;
+  prop?: CaveProp;
 }
 
 export interface SaveData {
@@ -137,5 +193,9 @@ export interface SaveData {
     maxDepthReached: number;
     unlockedCheckpoints: number[];
     totalEarned: number;
+    questIndex: number;
+    questProgress: number;
+    totalUpgradesBought: number;
+    feverCharge: number;
   };
 }

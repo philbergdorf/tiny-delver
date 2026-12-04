@@ -28,7 +28,7 @@ app.innerHTML = `
         <div class="stat-cluster">
           <div class="pill pill-coins" id="hudCoins">$0</div>
           <div class="pill pill-depth" id="hudDepth">0m</div>
-          <div class="pill pill-biome" id="hudBiome">Topsoil</div>
+          <div class="pill pill-biome" id="hudBiome">Surface</div>
         </div>
         <div class="stat-cluster">
           <button class="icon-btn" id="btnMute" title="Toggle Sound">SFX</button>
@@ -38,16 +38,27 @@ app.innerHTML = `
 
       <div class="bars-row">
         <div class="meter" id="meterFuel">
-          <div class="meter-head"><span>FUEL</span><span id="valFuel">100</span></div>
+          <div class="meter-head"><span>FUEL</span><span id="valFuel">110</span></div>
           <div class="meter-track"><div class="meter-fill fill-fuel" id="barFuel"></div></div>
         </div>
         <div class="meter" id="meterBag">
-          <div class="meter-head"><span>BAG</span><span id="valBag">0/6</span></div>
+          <div class="meter-head"><span>BAG</span><span id="valBag">0/7</span></div>
           <div class="meter-track"><div class="meter-fill fill-bag" id="barBag"></div></div>
         </div>
         <div class="meter" id="meterHull">
           <div class="meter-head"><span>HULL</span><span id="valHull">100</span></div>
           <div class="meter-track"><div class="meter-fill fill-hull" id="barHull"></div></div>
+        </div>
+      </div>
+
+      <div class="quest-row">
+        <div class="quest-pill" id="questPill">
+          <span class="quest-title" id="questTitle">Dig 6 blocks</span>
+          <span class="quest-prog" id="questProg">0/6 (+$35)</span>
+        </div>
+        <div class="fever-pill" id="feverPill">
+          <div class="fever-head"><span id="feverLabel">FEVER</span><span id="comboTag"></span></div>
+          <div class="fever-track"><div class="fever-fill" id="barFever"></div></div>
         </div>
       </div>
     </div>
@@ -77,7 +88,7 @@ app.innerHTML = `
       <div class="modal-sheet">
         <div class="modal-header">
           <div>
-            <div class="modal-title">CAMP WORKSHOP</div>
+            <div class="modal-title">BARNABY'S WORKSHOP</div>
             <div class="modal-coins" id="modalCoins">Coins: $0</div>
           </div>
           <button class="close-btn" id="btnCloseShop">DONE</button>
@@ -121,6 +132,13 @@ const barBag = document.getElementById('barBag')!;
 const meterHull = document.getElementById('meterHull')!;
 const valHull = document.getElementById('valHull')!;
 const barHull = document.getElementById('barHull')!;
+
+const questTitle = document.getElementById('questTitle')!;
+const questProg = document.getElementById('questProg')!;
+const feverPill = document.getElementById('feverPill')!;
+const feverLabel = document.getElementById('feverLabel')!;
+const comboTag = document.getElementById('comboTag')!;
+const barFever = document.getElementById('barFever')!;
 
 const toastBanner = document.getElementById('toastBanner')!;
 const toastTitle = document.getElementById('toastTitle')!;
@@ -309,7 +327,6 @@ function renderShopBody(): void {
       shopBody.appendChild(card);
     }
 
-    // Reset World card at bottom of Upgrades tab
     const resetCard = document.createElement('div');
     resetCard.className = 'card';
     resetCard.innerHTML = `
@@ -445,6 +462,22 @@ function syncHUD(): void {
   barHull.style.width = `${hullPct}%`;
   barHull.classList.toggle('low', hullPct < 30);
   meterHull.classList.toggle('pulse-warn', hullPct < 30);
+
+  // Active Quest & Fever Bar
+  const q = engine.getActiveQuest();
+  if (q) {
+    questTitle.textContent = q.title;
+    questProg.textContent = `${Math.min(q.target, p.questProgress)}/${q.target} (+$${q.rewardCoins})`;
+  } else {
+    questTitle.textContent = 'All Quests Complete! Hunt Relics!';
+    questProg.textContent = `${p.relicsFound.length}/8`;
+  }
+
+  const feverActive = p.feverTimer > 0;
+  feverPill.classList.toggle('active', feverActive);
+  feverLabel.textContent = feverActive ? `FEVER ${p.feverTimer.toFixed(1)}s` : 'FEVER';
+  comboTag.textContent = p.combo >= 2 ? `x${p.combo}` : '';
+  barFever.style.width = `${feverActive ? (p.feverTimer / 8) * 100 : p.feverCharge}%`;
 
   // Surface dock buttons
   const onSurface = engine.isOnSurface();

@@ -1,12 +1,12 @@
-import type { BiomeId, ConsumableKey, OreId, RelicId, UpgradeKey } from './types';
+import type { BiomeId, ConsumableKey, OreId, QuestDef, RelicId, UpgradeKey } from './types';
 
 export const WORLD_WIDTH = 18;
-export const WORLD_DEPTH = 225;
+export const WORLD_DEPTH = 152;
 export const SPRITE_SIZE = 16;
-export const SAVE_STORAGE_KEY = 'tiny_delver_save_v1';
+export const SAVE_STORAGE_KEY = 'tiny_delver_save_v2';
 export const MUTE_STORAGE_KEY = 'tiny_delver_muted_v1';
 
-export const ELEVATOR_CHECKPOINTS = [25, 60, 105, 155] as const;
+export const ELEVATOR_CHECKPOINTS = [18, 42, 72, 108] as const;
 
 export const SURFACE_BUILDINGS = {
   fuelPump: { minCol: 1.5, maxCol: 4.5, centerCol: 3, label: 'FUEL' },
@@ -41,118 +41,118 @@ export interface BiomeConfig {
 export const BIOMES: Record<BiomeId, BiomeConfig> = {
   topsoil: {
     id: 'topsoil',
-    name: 'Topsoil',
+    name: 'Sunny Meadow',
     startRow: 0,
-    endRow: 25,
-    hardnessMult: 1.0,
-    darkness: 0.14,
-    badgeColor: '#67b35b',
+    endRow: 18,
+    hardnessMult: 0.92,
+    darkness: 0.1,
+    badgeColor: '#7bd968',
     tileColors: {
-      base: '#7b5239',
-      mid: '#64402c',
-      dark: '#4c2e1f',
-      highlight: '#966849',
-      accent: '#b4825c',
-      bgBase: '#2d1c16',
-      bgSpeck: '#39241b'
+      base: '#9a6847',
+      mid: '#845437',
+      dark: '#633c26',
+      highlight: '#b8825b',
+      accent: '#d6a478',
+      bgBase: '#452b22',
+      bgSpeck: '#54352a'
     },
     ores: [
-      { id: 'coal', weight: 52 },
-      { id: 'copper', weight: 34 },
-      { id: 'amber', weight: 14 }
+      { id: 'coal', weight: 46 },
+      { id: 'copper', weight: 38 },
+      { id: 'amber', weight: 16 }
     ]
   },
   clay: {
     id: 'clay',
-    name: 'Clay & Copper',
-    startRow: 25,
-    endRow: 60,
-    hardnessMult: 1.45,
-    darkness: 0.36,
-    badgeColor: '#d97a4a',
+    name: 'Terracotta Clay',
+    startRow: 18,
+    endRow: 42,
+    hardnessMult: 1.35,
+    darkness: 0.3,
+    badgeColor: '#f08a5d',
     tileColors: {
-      base: '#a85a3a',
-      mid: '#8b462b',
-      dark: '#69311d',
-      highlight: '#c4714c',
-      accent: '#d89268',
-      bgBase: '#331d19',
-      bgSpeck: '#42251f'
+      base: '#bf6c4b',
+      mid: '#a65638',
+      dark: '#803d25',
+      highlight: '#db8763',
+      accent: '#f2b185',
+      bgBase: '#47251e',
+      bgSpeck: '#572f26'
     },
     ores: [
-      { id: 'copper', weight: 16 },
-      { id: 'iron', weight: 42 },
-      { id: 'silver', weight: 28 },
-      { id: 'topaz', weight: 14 }
+      { id: 'copper', weight: 18 },
+      { id: 'iron', weight: 40 },
+      { id: 'silver', weight: 26 },
+      { id: 'topaz', weight: 16 }
     ]
   },
   moss: {
     id: 'moss',
-    name: 'Moss Caverns',
-    startRow: 60,
-    endRow: 105,
-    hardnessMult: 2.05,
-    darkness: 0.58,
-    badgeColor: '#48c796',
+    name: 'Glowshroom Grotto',
+    startRow: 42,
+    endRow: 72,
+    hardnessMult: 1.9,
+    darkness: 0.5,
+    badgeColor: '#56e39f',
     tileColors: {
-      base: '#395a63',
-      mid: '#2b444d',
-      dark: '#1d3038',
-      highlight: '#4c757d',
-      accent: '#5be3a2',
-      bgBase: '#16252b',
-      bgSpeck: '#1f333a'
+      base: '#446d70',
+      mid: '#34575b',
+      dark: '#233e42',
+      highlight: '#5b8c8e',
+      accent: '#6ff7b2',
+      bgBase: '#1b3135',
+      bgSpeck: '#254247'
     },
     ores: [
-      { id: 'gold', weight: 44 },
+      { id: 'gold', weight: 42 },
       { id: 'emerald', weight: 36 },
-      { id: 'moonstone', weight: 20 }
+      { id: 'moonstone', weight: 22 }
     ]
   },
   crystal: {
     id: 'crystal',
-    name: 'Crystal Vaults',
-    startRow: 105,
-    endRow: 155,
-    hardnessMult: 2.85,
-    darkness: 0.72,
-    badgeColor: '#9c73ff',
+    name: 'Amethyst Vaults',
+    startRow: 72,
+    endRow: 108,
+    hardnessMult: 2.65,
+    darkness: 0.64,
+    badgeColor: '#b58cff',
     tileColors: {
-      base: '#473c73',
-      mid: '#352b59',
-      dark: '#231c3f',
-      highlight: '#635499',
-      accent: '#b894ff',
-      bgBase: '#17122b',
-      bgSpeck: '#221a3d'
+      base: '#5a498a',
+      mid: '#473873',
+      dark: '#302454',
+      highlight: '#7562ad',
+      accent: '#d2adff',
+      bgBase: '#21193b',
+      bgSpeck: '#2d234f'
     },
     ores: [
-      { id: 'ruby', weight: 42 },
+      { id: 'ruby', weight: 40 },
       { id: 'sapphire', weight: 36 },
-      { id: 'star_quartz', weight: 22 }
+      { id: 'star_quartz', weight: 24 }
     ]
   },
   magma: {
     id: 'magma',
-    name: 'Magma Core',
-    startRow: 155,
+    name: 'Starlight Core',
+    startRow: 108,
     endRow: WORLD_DEPTH,
-    hardnessMult: 3.9,
-    darkness: 0.78,
-    badgeColor: '#ff6947',
+    hardnessMult: 3.55,
+    darkness: 0.72,
+    badgeColor: '#ff7a59',
     tileColors: {
-      base: '#3a2d36',
-      mid: '#2a1f27',
-      dark: '#1b1319',
-      highlight: '#53414c',
-      accent: '#ff7b3b',
-      bgBase: '#181016',
-      bgSpeck: '#24161e'
+      base: '#4d3540',
+      mid: '#3b2630',
+      dark: '#26171e',
+      highlight: '#6b4a58',
+      accent: '#ff8e52',
+      bgBase: '#211319',
+      bgSpeck: '#2e1b23'
     },
     ores: [
-      { id: 'diamond', weight: 46 },
+      { id: 'diamond', weight: 44 },
       { id: 'sunstone', weight: 34 },
-      { id: 'core_crystal', weight: 20 }
+      { id: 'core_crystal', weight: 22 }
     ]
   }
 };
@@ -170,21 +170,21 @@ export interface OreConfig {
 }
 
 export const ORES: Record<OreId, OreConfig> = {
-  coal: { id: 'coal', name: 'Coal', value: 8, color: '#3b404c', light: '#636c7d', dark: '#1e2128', shape: 'chunk' },
-  copper: { id: 'copper', name: 'Copper', value: 15, color: '#e07a3c', light: '#ffb075', dark: '#9c4516', shape: 'nugget' },
-  amber: { id: 'amber', name: 'Amber', value: 24, color: '#f5a623', light: '#ffe184', dark: '#b36606', shape: 'gem' },
-  iron: { id: 'iron', name: 'Iron', value: 32, color: '#9ba9b8', light: '#dbe4ed', dark: '#5b6775', shape: 'nugget' },
-  silver: { id: 'silver', name: 'Silver', value: 50, color: '#cfd9e6', light: '#ffffff', dark: '#7e8ca1', shape: 'nugget' },
-  topaz: { id: 'topaz', name: 'Topaz', value: 70, color: '#f7c948', light: '#fff2a6', dark: '#b5800e', shape: 'gem' },
-  gold: { id: 'gold', name: 'Gold', value: 105, color: '#ffd43b', light: '#fff8b5', dark: '#c78a0a', shape: 'nugget' },
-  emerald: { id: 'emerald', name: 'Emerald', value: 145, color: '#38d98b', light: '#a3ffd0', dark: '#118a52', shape: 'gem' },
-  moonstone: { id: 'moonstone', name: 'Moonstone', value: 190, color: '#8ad4ff', light: '#ebfbff', dark: '#3f8bbd', shape: 'gem' },
-  ruby: { id: 'ruby', name: 'Ruby', value: 260, color: '#ff476c', light: '#ffa8b9', dark: '#a81337', shape: 'gem' },
-  sapphire: { id: 'sapphire', name: 'Sapphire', value: 340, color: '#457dff', light: '#a6c5ff', dark: '#1b41ad', shape: 'gem' },
-  star_quartz: { id: 'star_quartz', name: 'Star Quartz', value: 440, color: '#d78aff', light: '#f8e6ff', dark: '#8538b8', shape: 'star' },
-  diamond: { id: 'diamond', name: 'Diamond', value: 620, color: '#78f5ff', light: '#ffffff', dark: '#27a3bd', shape: 'gem' },
-  sunstone: { id: 'sunstone', name: 'Sunstone', value: 850, color: '#ff8a33', light: '#ffe38a', dark: '#b83c07', shape: 'star' },
-  core_crystal: { id: 'core_crystal', name: 'Core Crystal', value: 1300, color: '#ff4fdb', light: '#ffd4f6', dark: '#9c147d', shape: 'star' }
+  coal: { id: 'coal', name: 'Coal', value: 10, color: '#464d5c', light: '#7b859c', dark: '#242830', shape: 'chunk' },
+  copper: { id: 'copper', name: 'Copper', value: 18, color: '#e88243', light: '#ffbe85', dark: '#a14818', shape: 'nugget' },
+  amber: { id: 'amber', name: 'Amber', value: 28, color: '#f7b234', light: '#ffe896', dark: '#b36b09', shape: 'gem' },
+  iron: { id: 'iron', name: 'Iron', value: 38, color: '#9fb0c2', light: '#e4edf5', dark: '#5e6b7a', shape: 'nugget' },
+  silver: { id: 'silver', name: 'Silver', value: 58, color: '#d5dfeb', light: '#ffffff', dark: '#8090a6', shape: 'nugget' },
+  topaz: { id: 'topaz', name: 'Topaz', value: 82, color: '#ffd43b', light: '#fff6b8', dark: '#bd850d', shape: 'gem' },
+  gold: { id: 'gold', name: 'Gold', value: 120, color: '#ffda47', light: '#fff9c4', dark: '#cc8c0a', shape: 'nugget' },
+  emerald: { id: 'emerald', name: 'Emerald', value: 165, color: '#3ee092', light: '#b2ffd8', dark: '#138f56', shape: 'gem' },
+  moonstone: { id: 'moonstone', name: 'Moonstone', value: 215, color: '#8ad8ff', light: '#f0fcff', dark: '#3e8ec2', shape: 'gem' },
+  ruby: { id: 'ruby', name: 'Ruby', value: 290, color: '#ff4f76', light: '#ffb3c3', dark: '#ad153b', shape: 'gem' },
+  sapphire: { id: 'sapphire', name: 'Sapphire', value: 380, color: '#4c85ff', light: '#b3ceff', dark: '#1e46b8', shape: 'gem' },
+  star_quartz: { id: 'star_quartz', name: 'Star Quartz', value: 490, color: '#dc94ff', light: '#fae8ff', dark: '#883bbd', shape: 'star' },
+  diamond: { id: 'diamond', name: 'Diamond', value: 680, color: '#7ef7ff', light: '#ffffff', dark: '#29a8c2', shape: 'gem' },
+  sunstone: { id: 'sunstone', name: 'Sunstone', value: 920, color: '#ff903b', light: '#ffe994', dark: '#bd4009', shape: 'star' },
+  core_crystal: { id: 'core_crystal', name: 'Core Crystal', value: 1400, color: '#ff59de', light: '#ffdbf8', dark: '#a11682', shape: 'star' }
 };
 
 export interface RelicConfig {
@@ -203,21 +203,21 @@ export const RELICS: Record<RelicId, RelicConfig> = {
   ammonite: {
     id: 'ammonite',
     name: 'Swirl Fossil',
-    desc: 'A sleepy spiral shell from ancient mud.',
+    desc: 'A sleepy spiral shell from ancient meadow mud.',
     bonus: 120,
-    minRow: 6,
-    maxRow: 21,
-    primary: '#d9c49e',
-    light: '#fff2d6',
-    dark: '#8a7350'
+    minRow: 5,
+    maxRow: 15,
+    primary: '#e0cbb0',
+    light: '#fff4de',
+    dark: '#8f7754'
   },
   golden_acorn: {
     id: 'golden_acorn',
     name: 'Golden Acorn',
-    desc: 'Squirrels must have buried this centuries ago.',
+    desc: 'Squirrels buried this treasure centuries ago.',
     bonus: 220,
-    minRow: 18,
-    maxRow: 38,
+    minRow: 16,
+    maxRow: 32,
     primary: '#ffd43b',
     light: '#fff5ab',
     dark: '#a86c16'
@@ -225,10 +225,10 @@ export const RELICS: Record<RelicId, RelicConfig> = {
   glow_shroom: {
     id: 'glow_shroom',
     name: 'Lantern Cap',
-    desc: 'Hums softly in the dark like a nightlight.',
+    desc: 'Hums softly in the dark like a forest nightlight.',
     bonus: 360,
-    minRow: 42,
-    maxRow: 68,
+    minRow: 35,
+    maxRow: 55,
     primary: '#5be3a2',
     light: '#c9ffe4',
     dark: '#1c8a62'
@@ -236,11 +236,11 @@ export const RELICS: Record<RelicId, RelicConfig> = {
   dino_tooth: {
     id: 'dino_tooth',
     name: 'Chomper Fang',
-    desc: 'Surprisingly shiny for a million-year-old tooth.',
+    desc: 'Surprisingly sparkly for a million-year-old tooth.',
     bonus: 550,
-    minRow: 72,
-    maxRow: 100,
-    primary: '#f4efe6',
+    minRow: 56,
+    maxRow: 70,
+    primary: '#f6f1e9',
     light: '#ffffff',
     dark: '#9d9385'
   },
@@ -249,44 +249,44 @@ export const RELICS: Record<RelicId, RelicConfig> = {
     name: 'Clockwork Cog',
     desc: 'Left behind by an earlier tiny delver.',
     bonus: 850,
-    minRow: 104,
-    maxRow: 132,
-    primary: '#e8984f',
-    light: '#ffd59c',
-    dark: '#874c1d'
+    minRow: 74,
+    maxRow: 92,
+    primary: '#ed9e55',
+    light: '#ffd8a3',
+    dark: '#8c501f'
   },
   crystal_crown: {
     id: 'crystal_crown',
     name: 'Prism Tiara',
-    desc: 'Fit for royalty of the Crystal Vaults.',
+    desc: 'Fit for royalty of the Amethyst Vaults.',
     bonus: 1400,
-    minRow: 136,
-    maxRow: 164,
-    primary: '#c48aff',
-    light: '#f5e8ff',
-    dark: '#6c34ad'
+    minRow: 94,
+    maxRow: 108,
+    primary: '#c994ff',
+    light: '#f7ebff',
+    dark: '#6f37b3'
   },
   meteor_shard: {
     id: 'meteor_shard',
     name: 'Starlight Pebble',
-    desc: 'Fell from the sky and sank all the way down.',
+    desc: 'Fell from the sky and sank straight to the core.',
     bonus: 2400,
-    minRow: 168,
-    maxRow: 195,
-    primary: '#6ee7ff',
+    minRow: 112,
+    maxRow: 130,
+    primary: '#75ebff',
     light: '#ffffff',
-    dark: '#207ca3'
+    dark: '#2282a8'
   },
   earth_heart: {
     id: 'earth_heart',
     name: 'Heart of the Core',
     desc: 'Warm, pulsing, and overflowing with cozy magic.',
     bonus: 5000,
-    minRow: 198,
-    maxRow: 221,
-    primary: '#ff5291',
-    light: '#ffd1e3',
-    dark: '#9e134b'
+    minRow: 134,
+    maxRow: 149,
+    primary: '#ff5996',
+    light: '#ffd4e6',
+    dark: '#a1164f'
   }
 };
 
@@ -315,45 +315,45 @@ export const UPGRADES: Record<UpgradeKey, UpgradeTrackConfig> = {
     key: 'drill',
     name: 'Turbo Drill',
     subtitle: 'Dig faster & crack harder rocks',
-    costs: [0, 60, 180, 480, 1200, 2800],
-    values: [1.0, 1.55, 2.2, 3.1, 4.3, 6.0],
+    costs: [0, 45, 135, 360, 900, 2100],
+    values: [1.15, 1.7, 2.35, 3.25, 4.45, 6.2],
     labels: ['Tin Bit', 'Copper Bit', 'Iron Auger', 'Cobalt Core', 'Ruby Cutter', 'Star Bore']
   },
   fuel: {
     key: 'fuel',
     name: 'Fuel Tank',
     subtitle: 'Stay underground longer',
-    costs: [0, 50, 150, 400, 1000, 2400],
-    values: [100, 160, 240, 350, 500, 720],
-    labels: ['100L', '160L', '240L', '350L', '500L', '720L']
+    costs: [0, 40, 120, 320, 800, 1900],
+    values: [110, 175, 260, 380, 540, 760],
+    labels: ['110L', '175L', '260L', '380L', '540L', '760L']
   },
   cargo: {
     key: 'cargo',
     name: 'Ore Backpack',
     subtitle: 'Carry more gems per trip',
-    costs: [0, 55, 165, 430, 1050, 2500],
-    values: [6, 10, 16, 24, 36, 50],
-    labels: ['6 Slots', '10 Slots', '16 Slots', '24 Slots', '36 Slots', '50 Slots']
+    costs: [0, 45, 130, 340, 850, 2000],
+    values: [7, 12, 18, 26, 38, 52],
+    labels: ['7 Slots', '12 Slots', '18 Slots', '26 Slots', '38 Slots', '52 Slots']
   },
   jetpack: {
     key: 'jetpack',
     name: 'Thruster Pack',
-    subtitle: 'Faster lift & fuel-sipping flight',
-    costs: [0, 70, 200, 520, 1300, 3000],
-    values: [1.0, 1.18, 1.36, 1.54, 1.72, 1.9],
+    subtitle: 'Snappier lift & fuel-sipping flight',
+    costs: [0, 55, 160, 410, 980, 2200],
+    values: [1.05, 1.22, 1.4, 1.58, 1.76, 1.95],
     labels: ['Mk I', 'Mk II', 'Mk III', 'Mk IV', 'Mk V', 'Mk VI']
   },
   hull: {
     key: 'hull',
     name: 'Armor & Lamp',
-    subtitle: 'More HP & brighter headlamp glow',
-    costs: [0, 65, 190, 480, 1150, 2600],
+    subtitle: 'More HP & warmer headlamp glow',
+    costs: [0, 50, 145, 380, 920, 2100],
     values: [100, 150, 220, 320, 450, 620],
     labels: ['100 HP', '150 HP', '220 HP', '320 HP', '450 HP', '620 HP']
   }
 };
 
-export const LIGHT_RADII = [3.4, 4.1, 4.9, 5.8, 6.8, 8.0] as const;
+export const LIGHT_RADII = [3.8, 4.5, 5.3, 6.2, 7.2, 8.4] as const;
 
 export const UPGRADE_ORDER: UpgradeKey[] = ['drill', 'fuel', 'cargo', 'jetpack', 'hull'];
 
@@ -377,19 +377,36 @@ export const CONSUMABLES: Record<ConsumableKey, ConsumableConfig> = {
     key: 'warp',
     name: 'Warp Whistle',
     desc: 'Teleports you safely straight back to the surface camp.',
-    cost: 75,
+    cost: 70,
     shortcut: 'T'
   },
   repair: {
     key: 'repair',
     name: 'Patch Kit',
     desc: 'Instantly patches +60 Hull HP anywhere underground.',
-    cost: 35,
+    cost: 30,
     shortcut: 'R'
   }
 };
 
 export const CONSUMABLE_ORDER: ConsumableKey[] = ['bomb', 'warp', 'repair'];
+
+export const QUESTS: QuestDef[] = [
+  { id: 'q1', title: 'Dig 6 blocks underground', type: 'dig_blocks', target: 6, rewardCoins: 35 },
+  { id: 'q2', title: 'Mine 2 Copper nuggets', type: 'mine_ore', oreId: 'copper', target: 2, rewardCoins: 55 },
+  { id: 'q3', title: 'Crack 1 Shimmering Geode', type: 'crack_geode', target: 1, rewardCoins: 80, rewardItem: 'bomb' },
+  { id: 'q4', title: 'Buy 1 Camp Upgrade', type: 'buy_upgrade', target: 1, rewardCoins: 65 },
+  { id: 'q5', title: 'Reach 18m (Terracotta Clay)', type: 'reach_depth', target: 18, rewardCoins: 110 },
+  { id: 'q6', title: 'Sell $250 worth of ore', type: 'sell_coins', target: 250, rewardCoins: 130 },
+  { id: 'q7', title: 'Mine 3 Iron nuggets', type: 'mine_ore', oreId: 'iron', target: 3, rewardCoins: 160 },
+  { id: 'q8', title: 'Discover a Buried Relic', type: 'find_relic', target: 1, rewardCoins: 200, rewardItem: 'warp' },
+  { id: 'q9', title: 'Reach 42m (Glowshroom Grotto)', type: 'reach_depth', target: 42, rewardCoins: 260 },
+  { id: 'q10', title: 'Mine 3 Gold nuggets', type: 'mine_ore', oreId: 'gold', target: 3, rewardCoins: 320 },
+  { id: 'q11', title: 'Crack 2 Shimmering Geodes', type: 'crack_geode', target: 2, rewardCoins: 400, rewardItem: 'bomb' },
+  { id: 'q12', title: 'Reach 72m (Amethyst Vaults)', type: 'reach_depth', target: 72, rewardCoins: 550 },
+  { id: 'q13', title: 'Mine 3 Ruby gems', type: 'mine_ore', oreId: 'ruby', target: 3, rewardCoins: 750 },
+  { id: 'q14', title: 'Reach 108m (Starlight Core)', type: 'reach_depth', target: 108, rewardCoins: 1200 }
+];
 
 export function getBiomeForRow(row: number): BiomeConfig {
   for (const id of BIOME_ORDER) {

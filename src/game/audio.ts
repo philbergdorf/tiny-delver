@@ -68,7 +68,7 @@ class SoundManager {
     freq: number,
     endFreq: number,
     duration: number,
-    type: OscillatorType = 'square',
+    type: OscillatorType = 'triangle',
     gainPeak = 0.08,
     delay = 0
   ): void {
@@ -95,14 +95,14 @@ class SoundManager {
 
   public playDigTick(progress: number): void {
     const now = performance.now();
-    if (now - this.lastDigTick < 95) return;
+    if (now - this.lastDigTick < 90) return;
     this.lastDigTick = now;
-    const base = 135 + progress * 90 + Math.random() * 25;
-    this.tone(base, base * 0.72, 0.055, 'triangle', 0.06);
+    const base = 150 + progress * 100 + Math.random() * 25;
+    this.tone(base, base * 0.72, 0.055, 'triangle', 0.055);
   }
 
   public playBlockBreak(): void {
-    this.tone(180, 72, 0.08, 'triangle', 0.09);
+    this.tone(210, 82, 0.085, 'triangle', 0.085);
     this.vibrate(10);
   }
 
@@ -110,33 +110,65 @@ class SoundManager {
     const pentatonic = [523.25, 587.33, 659.25, 783.99, 880.0, 1046.5, 1174.66, 1318.5];
     const idx = Math.min(pentatonic.length - 1, Math.max(0, combo));
     const f = pentatonic[idx];
-    this.tone(f, f * 1.15, 0.09, 'square', 0.065);
-    this.tone(f * 1.5, f * 1.5, 0.11, 'triangle', 0.05, 0.045);
-    this.vibrate(14);
+    this.tone(f, f * 1.15, 0.09, 'triangle', 0.08);
+    this.tone(f * 1.5, f * 1.5, 0.11, 'sine', 0.06, 0.04);
+    this.vibrate(12);
+  }
+
+  public playGeodeCrack(): void {
+    const notes = [659.25, 880, 1046.5, 1318.5, 1567.98];
+    notes.forEach((n, i) => this.tone(n, n * 1.03, 0.14, 'triangle', 0.075, i * 0.04));
+    this.vibrate(25);
+  }
+
+  public playChestOpen(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5, 1318.5];
+    notes.forEach((n, i) => this.tone(n, n, 0.14, 'square', 0.055, i * 0.055));
+    this.vibrate(30);
+  }
+
+  public playQuestDone(): void {
+    const notes = [587.33, 739.99, 880, 1174.66, 1479.98];
+    notes.forEach((n, i) => this.tone(n, n, 0.15, 'triangle', 0.085, i * 0.06));
+    this.vibrate(35);
+  }
+
+  public playFeverStart(): void {
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    notes.forEach((n, i) => {
+      this.tone(n, n * 1.05, 0.22, 'triangle', 0.08, i * 0.035);
+      this.tone(n * 1.5, n * 1.5, 0.2, 'sine', 0.05, i * 0.035);
+    });
+    this.vibrate(40);
+  }
+
+  public playCoinPlink(step = 0): void {
+    const f = 987.77 + Math.min(8, step) * 75;
+    this.tone(f, f * 1.1, 0.07, 'sine', 0.05);
   }
 
   public playClink(): void {
-    this.tone(920, 620, 0.09, 'square', 0.055);
-    this.vibrate(18);
+    this.tone(920, 620, 0.09, 'triangle', 0.06);
+    this.vibrate(15);
   }
 
   public playSellCoins(count: number): void {
-    const steps = Math.min(6, Math.max(2, count));
+    const steps = Math.min(7, Math.max(2, count));
     for (let i = 0; i < steps; i++) {
       const freq = 587 + i * 95;
-      this.tone(freq, freq * 1.12, 0.08, 'square', 0.055, i * 0.045);
+      this.tone(freq, freq * 1.12, 0.08, 'triangle', 0.07, i * 0.042);
     }
     this.vibrate(20);
   }
 
   public playRefuel(): void {
-    this.tone(310, 620, 0.14, 'sine', 0.065);
+    this.tone(330, 660, 0.14, 'sine', 0.065);
   }
 
   public playUpgrade(): void {
     const notes = [440, 554.37, 659.25, 880];
-    notes.forEach((n, i) => this.tone(n, n, 0.11, 'square', 0.065, i * 0.065));
-    this.vibrate(25);
+    notes.forEach((n, i) => this.tone(n, n, 0.11, 'triangle', 0.075, i * 0.06));
+    this.vibrate(22);
   }
 
   public playRelic(): void {
@@ -147,7 +179,7 @@ class SoundManager {
 
   public playMilestone(): void {
     const notes = [392, 523.25, 659.25, 783.99];
-    notes.forEach((n, i) => this.tone(n, n, 0.14, 'square', 0.065, i * 0.07));
+    notes.forEach((n, i) => this.tone(n, n, 0.14, 'triangle', 0.075, i * 0.07));
     this.vibrate(30);
   }
 
@@ -170,13 +202,13 @@ class SoundManager {
       src.start(now);
       src.stop(now + 0.38);
     }
-    this.tone(140, 42, 0.25, 'sawtooth', 0.09);
+    this.tone(140, 42, 0.25, 'sawtooth', 0.085);
     this.vibrate(45);
   }
 
   public playHurt(): void {
-    this.tone(220, 95, 0.18, 'sawtooth', 0.09);
-    this.vibrate(35);
+    this.tone(220, 95, 0.16, 'triangle', 0.09);
+    this.vibrate(30);
   }
 
   public playJetpackTick(): void {
@@ -194,7 +226,7 @@ class SoundManager {
     filter.type = 'bandpass';
     filter.frequency.setValueAtTime(750, t);
     const gain = ctx.createGain();
-    gain.gain.setValueAtTime(0.025, t);
+    gain.gain.setValueAtTime(0.022, t);
     gain.gain.exponentialRampToValueAtTime(0.001, t + 0.08);
     src.connect(filter);
     filter.connect(gain);

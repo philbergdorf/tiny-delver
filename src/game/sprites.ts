@@ -1,11 +1,5 @@
-import {
-  BIOMES,
-  BIOME_ORDER,
-  ORES,
-  RELICS,
-  RELIC_ORDER
-} from './config';
-import type { BiomeId, OreId, RelicId } from './types';
+import { BIOMES, BIOME_ORDER, ORES, RELICS, RELIC_ORDER } from './config';
+import type { BiomeId, CaveProp, OreId, RelicId } from './types';
 
 function makeCanvas(w: number, h: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -36,217 +30,396 @@ function drawGrid(
   return canvas;
 }
 
-// Pip the Miner (16x16)
+// Warm espresso outline & storybook chibi palette for 24x24 Pip & Barnaby
 const PIP_PALETTE: Record<string, string> = {
-  K: '#1f1826', // dark outline
-  H: '#f7c948', // yellow helmet
+  K: '#2a1c28', // warm espresso outline
+  Y: '#ffe875', // helmet highlight
+  H: '#f7c948', // helmet mid
   h: '#d99018', // helmet shade
-  G: '#7df9ff', // glowing headlamp
-  L: '#3b4261', // lamp housing
-  S: '#ffd1a9', // skin
-  s: '#ebb084', // skin shade
-  B: '#ff85a1', // cute cheek blush
-  E: '#1f1826', // eye
-  R: '#ff6b4a', // cozy scarf
-  O: '#4d88ff', // overalls
-  o: '#3361c7', // overalls shade
-  Y: '#ffe066', // overall buttons
-  P: '#8c5335', // boots/pack
-  p: '#5e341e', // dark boots
-  M: '#c9d4e8', // drill metal
-  m: '#7f8da6', // drill metal dark
+  G: '#8affff', // glowing cyan lamp
+  g: '#3bc9db', // lamp rim
+  L: '#4a5578', // lamp housing
+  S: '#ffd9b8', // warm peach skin
+  s: '#ebb38a', // skin shade
+  B: '#ff8da6', // rosy cheek
+  E: '#2a1c28', // dark eye
+  W: '#ffffff', // eye catchlight & shine
+  R: '#ff6b57', // cozy coral scarf
+  r: '#d9483b', // scarf shade
+  O: '#548cff', // denim overalls
+  o: '#3765cc', // overalls shade
+  D: '#ffe066', // gold overall buttons
+  P: '#945839', // plump backpack / boots
+  p: '#633722', // dark boots
+  M: '#d8e2f2', // drill metal highlight
+  m: '#8f9eb8', // drill metal shade
   F: '#ff922b', // flame orange
   f: '#ffe066'  // flame yellow
 };
 
 const PIP_IDLE_0 = [
-  '.....KKKKKK.....',
-  '....KHHHHHHK....',
-  '...KHHHHHHHHLL..',
-  '...KhhhhhhhhGG..',
-  '...KKKKKKKKKK...',
-  '....KSSSSSSK....',
-  '....KSEBBESK....',
-  '....KSSSSSSK....',
-  '...KKRRRRRRKK...',
-  '..KPKOOOOOOKPK..',
-  '..KPKOYOOYOKPK..',
-  '..KPKOOOOOOKPK..',
-  '...KKooooooKK...',
-  '....KPPKKPPK....',
-  '....KppKKppK....',
-  '................'
+  '.........KKKKKK.........',
+  '.......KKYYYYYYKK.......',
+  '......KYYHHHHHHHHK......',
+  '.....KYHHHHHHHHLLKK.....',
+  '.....KHHHHHHhhKGGGgK....',
+  '....KhhhhhhhhhKLKKK.....',
+  '....KKKKKKKKKKKKKK......',
+  '.....KSSSSSSSSSSK.......',
+  '.....KSEWSSSSWEsK.......',
+  '.....KSEESSSSEEsK.......',
+  '.....KSBBSSSSBBsK.......',
+  '......KKKKKKKKKK........',
+  '....KKRRRRRRRRRRKK......',
+  '...KPKRRRRrrRRRRK.......',
+  '...KPKOOOOOOOOOOK.......',
+  '...KPKODDDDDDDDOK.......',
+  '...KPKOODDDDDDOOK.......',
+  '...KPKOOOOOOOOOOK.......',
+  '....KKooooooooooK.......',
+  '.....KPPPK..KPPPK.......',
+  '.....KpppK..KpppK.......',
+  '......KKK....KKK........',
+  '........................',
+  '........................'
 ];
 
 const PIP_IDLE_1 = [
-  '................',
-  '.....KKKKKK.....',
-  '....KHHHHHHK....',
-  '...KHHHHHHHHLL..',
-  '...KhhhhhhhhGG..',
-  '...KKKKKKKKKK...',
-  '....KSSSSSSK....',
-  '....KSEBBESK....',
-  '....KSSSSSSK....',
-  '...KKRRRRRRKK...',
-  '..KPKOOOOOOKPK..',
-  '..KPKOYOOYOKPK..',
-  '..KPKOOOOOOKPK..',
-  '...KKooooooKK...',
-  '....KPPKKPPK....',
-  '....KppKKppK....'
+  '........................',
+  '.........KKKKKK.........',
+  '.......KKYYYYYYKK.......',
+  '......KYYHHHHHHHHK......',
+  '.....KYHHHHHHHHLLKK.....',
+  '.....KHHHHHHhhKGGGgK....',
+  '....KhhhhhhhhhKLKKK.....',
+  '....KKKKKKKKKKKKKK......',
+  '.....KSSSSSSSSSSK.......',
+  '.....KSEWSSSSWEsK.......',
+  '.....KSEESSSSEEsK.......',
+  '.....KSBBSSSSBBsK.......',
+  '......KKKKKKKKKK........',
+  '....KKRRRRRRRRRRKK......',
+  '...KPKRRRRrrRRRRK.......',
+  '...KPKOOOOOOOOOOK.......',
+  '...KPKODDDDDDDDOK.......',
+  '...KPKOODDDDDDOOK.......',
+  '...KPKOOOOOOOOOOK.......',
+  '....KKooooooooooK.......',
+  '.....KPPPK..KPPPK.......',
+  '.....KpppK..KpppK.......',
+  '......KKK....KKK........',
+  '........................'
 ];
 
 const PIP_WALK_0 = [
-  '.....KKKKKK.....',
-  '....KHHHHHHK....',
-  '...KHHHHHHHHLL..',
-  '...KhhhhhhhhGG..',
-  '...KKKKKKKKKK...',
-  '....KSSSSSSK....',
-  '....KSEBBESK....',
-  '....KSSSSSSK....',
-  '...KKRRRRRRKK...',
-  '..KPKOOOOOOKPK..',
-  '..KPKOYOOYOKPK..',
-  '...KKOOOOOOKK...',
-  '...KKooooooKK...',
-  '...KPPK..KPPK...',
-  '..KppK....KppK..',
-  '................'
+  '.........KKKKKK.........',
+  '.......KKYYYYYYKK.......',
+  '......KYYHHHHHHHHK......',
+  '.....KYHHHHHHHHLLKK.....',
+  '.....KHHHHHHhhKGGGgK....',
+  '....KhhhhhhhhhKLKKK.....',
+  '....KKKKKKKKKKKKKK......',
+  '.....KSSSSSSSSSSK.......',
+  '.....KSEWSSSSWEsK.......',
+  '.....KSEESSSSEEsK.......',
+  '.....KSBBSSSSBBsK.......',
+  '......KKKKKKKKKK........',
+  '....KKRRRRRRRRRRKK......',
+  '...KPKRRRRrrRRRRK.......',
+  '...KPKOOOOOOOOOOK.......',
+  '...KPKODDDDDDDDOK.......',
+  '...KPKOODDDDDDOOK.......',
+  '....KKOOOOOOOOOOK.......',
+  '....KKooooooooooK.......',
+  '....KPPPK....KPPPK......',
+  '...KpppK......KpppK.....',
+  '....KKK........KKK......',
+  '........................',
+  '........................'
 ];
 
 const PIP_WALK_1 = [
-  '.....KKKKKK.....',
-  '....KHHHHHHK....',
-  '...KHHHHHHHHLL..',
-  '...KhhhhhhhhGG..',
-  '...KKKKKKKKKK...',
-  '....KSSSSSSK....',
-  '....KSEBBESK....',
-  '....KSSSSSSK....',
-  '...KKRRRRRRKK...',
-  '..KPKOOOOOOKPK..',
-  '..KPKOYOOYOKPK..',
-  '...KKOOOOOOKK...',
-  '...KKooooooKK...',
-  '....KPPKKPPK....',
-  '.....KppKKppK...',
-  '................'
+  '........................',
+  '.........KKKKKK.........',
+  '.......KKYYYYYYKK.......',
+  '......KYYHHHHHHHHK......',
+  '.....KYHHHHHHHHLLKK.....',
+  '.....KHHHHHHhhKGGGgK....',
+  '....KhhhhhhhhhKLKKK.....',
+  '....KKKKKKKKKKKKKK......',
+  '.....KSSSSSSSSSSK.......',
+  '.....KSEWSSSSWEsK.......',
+  '.....KSEESSSSEEsK.......',
+  '.....KSBBSSSSBBsK.......',
+  '......KKKKKKKKKK........',
+  '....KKRRRRRRRRRRKK......',
+  '...KPKRRRRrrRRRRK.......',
+  '...KPKOOOOOOOOOOK.......',
+  '...KPKODDDDDDDDOK.......',
+  '...KPKOODDDDDDOOK.......',
+  '....KKOOOOOOOOOOK.......',
+  '.....KKooooooooK........',
+  '......KPPPKKPPPK........',
+  '......KpppKKpppK........',
+  '.......KKK..KKK.........',
+  '........................'
 ];
 
 const PIP_FLY_0 = [
-  '.....KKKKKK.....',
-  '....KHHHHHHK....',
-  '...KHHHHHHHHLL..',
-  '...KhhhhhhhhGG..',
-  '...KKKKKKKKKK...',
-  '....KSSSSSSK....',
-  '....KSEBBESK....',
-  '....KSSSSSSK....',
-  '...KKRRRRRRKK...',
-  '..KPKOOOOOOKPK..',
-  '..KPKOYOOYOKPK..',
-  '..KFKOOOOOOKFK..',
-  '..fFFooooooFFf..',
-  '..fF.KPPKKPP.Ff.',
-  '.....KppKKppK...',
-  '................'
+  '.........KKKKKK.........',
+  '.......KKYYYYYYKK.......',
+  '......KYYHHHHHHHHK......',
+  '.....KYHHHHHHHHLLKK.....',
+  '.....KHHHHHHhhKGGGgK....',
+  '....KhhhhhhhhhKLKKK.....',
+  '....KKKKKKKKKKKKKK......',
+  '.....KSSSSSSSSSSK.......',
+  '.....KSEWSSSSWEsK.......',
+  '.....KSEESSSSEEsK.......',
+  '.....KSBBSSSSBBsK.......',
+  '......KKKKKKKKKK........',
+  '....KKRRRRRRRRRRKK......',
+  '...KPKRRRRrrRRRRK.......',
+  '...KPKOOOOOOOOOOK.......',
+  '...KPKODDDDDDDDOK.......',
+  '..KFKPOODDDDDDOOK.......',
+  '..FFKKOOOOOOOOOOK.......',
+  '..fFF.KooooooooK........',
+  '..ffF.KPPPKKPPPK........',
+  '...f..KpppKKpppK........',
+  '.......KKK..KKK.........',
+  '........................',
+  '........................'
 ];
 
 const PIP_FLY_1 = [
-  '.....KKKKKK.....',
-  '....KHHHHHHK....',
-  '...KHHHHHHHHLL..',
-  '...KhhhhhhhhGG..',
-  '...KKKKKKKKKK...',
-  '....KSSSSSSK....',
-  '....KSEBBESK....',
-  '....KSSSSSSK....',
-  '...KKRRRRRRKK...',
-  '..KPKOOOOOOKPK..',
-  '..KPKOYOOYOKPK..',
-  '..KFKOOOOOOKFK..',
-  '..fFFooooooFFf..',
-  '...FfKPPKKPPfF..',
-  '...f.KppKKpp.f..',
-  '................'
+  '.........KKKKKK.........',
+  '.......KKYYYYYYKK.......',
+  '......KYYHHHHHHHHK......',
+  '.....KYHHHHHHHHLLKK.....',
+  '.....KHHHHHHhhKGGGgK....',
+  '....KhhhhhhhhhKLKKK.....',
+  '....KKKKKKKKKKKKKK......',
+  '.....KSSSSSSSSSSK.......',
+  '.....KSEWSSSSWEsK.......',
+  '.....KSEESSSSEEsK.......',
+  '.....KSBBSSSSBBsK.......',
+  '......KKKKKKKKKK........',
+  '....KKRRRRRRRRRRKK......',
+  '...KPKRRRRrrRRRRK.......',
+  '...KPKOOOOOOOOOOK.......',
+  '...KPKODDDDDDDDOK.......',
+  '..KFKPOODDDDDDOOK.......',
+  '..fFFKOOOOOOOOOOK.......',
+  '.fFF..KooooooooK........',
+  '..f...KPPPKKPPPK........',
+  '..f...KpppKKpppK........',
+  '.......KKK..KKK.........',
+  '........................',
+  '........................'
 ];
 
 const PIP_DIG_DOWN_0 = [
-  '.....KKKKKK.....',
-  '....KHHHHHHK....',
-  '...KHHHHHHHHLL..',
-  '...KhhhhhhhhGG..',
-  '...KKKKKKKKKK...',
-  '....KSSSSSSK....',
-  '....KSEBBESK....',
-  '...KKRRRRRRKK...',
-  '..KPKOOOOOOKPK..',
-  '..KPKOYOOYOKPK..',
-  '...KKooooooKK...',
-  '....KMMMMMMK....',
-  '.....KMmmMK.....',
-  '......KMMK......',
-  '......KmmK......',
-  '.......KK.......'
+  '.........KKKKKK.........',
+  '.......KKYYYYYYKK.......',
+  '......KYYHHHHHHHHK......',
+  '.....KYHHHHHHHHLLKK.....',
+  '.....KHHHHHHhhKGGGgK....',
+  '....KhhhhhhhhhKLKKK.....',
+  '....KKKKKKKKKKKKKK......',
+  '.....KSSSSSSSSSSK.......',
+  '.....KSEWSSSSWEsK.......',
+  '.....KSBBSSSSBBsK.......',
+  '....KKRRRRRRRRRRKK......',
+  '...KPKOOOOOOOOOOK.......',
+  '...KPKODDDDDDDDOK.......',
+  '....KKooooooooooK.......',
+  '.....KKKKKKKKKKKK.......',
+  '......KMMMMMMMMK........',
+  '.......KMmmmmMK.........',
+  '.......KMMMMMMK.........',
+  '........KmmmmK..........',
+  '........KMMMMK..........',
+  '.........KmmK...........',
+  '.........KMMK...........',
+  '..........KK............',
+  '........................'
 ];
 
 const PIP_DIG_DOWN_1 = [
-  '.....KKKKKK.....',
-  '....KHHHHHHK....',
-  '...KHHHHHHHHLL..',
-  '...KhhhhhhhhGG..',
-  '...KKKKKKKKKK...',
-  '....KSSSSSSK....',
-  '....KSEBBESK....',
-  '...KKRRRRRRKK...',
-  '..KPKOOOOOOKPK..',
-  '..KPKOYOOYOKPK..',
-  '...KKooooooKK...',
-  '....KMMMMMMK....',
-  '.....KmMMmK.....',
-  '......KmmK......',
-  '......KMMK......',
-  '.......KK.......'
+  '.........KKKKKK.........',
+  '.......KKYYYYYYKK.......',
+  '......KYYHHHHHHHHK......',
+  '.....KYHHHHHHHHLLKK.....',
+  '.....KHHHHHHhhKGGGgK....',
+  '....KhhhhhhhhhKLKKK.....',
+  '....KKKKKKKKKKKKKK......',
+  '.....KSSSSSSSSSSK.......',
+  '.....KSEWSSSSWEsK.......',
+  '.....KSBBSSSSBBsK.......',
+  '....KKRRRRRRRRRRKK......',
+  '...KPKOOOOOOOOOOK.......',
+  '...KPKODDDDDDDDOK.......',
+  '....KKooooooooooK.......',
+  '.....KKKKKKKKKKKK.......',
+  '......KmmmmmmmmK........',
+  '.......KmMMMMmK.........',
+  '.......KmmmmmmK.........',
+  '........KMMMMK..........',
+  '........KmmmmK..........',
+  '.........KMMK...........',
+  '.........KmmK...........',
+  '..........KK............',
+  '........................'
 ];
 
 const PIP_DIG_SIDE_0 = [
-  '....KKKKKK......',
-  '...KHHHHHHK.....',
-  '..KHHHHHHHHLL...',
-  '..KhhhhhhhhGG...',
-  '..KKKKKKKKKK....',
-  '...KSSSSSSK.....',
-  '...KSEBBESK.....',
-  '..KKRRRRRRKK....',
-  '.KPKOOOOOOKMMK..',
-  '.KPKOYOOYOKMMmMK',
-  '.KPKOOOOOOKMMmK.',
-  '..KKooooooKMMK..',
-  '...KPPKKPPK.....',
-  '...KppKKppK.....',
-  '................',
-  '................'
+  '........KKKKKK..........',
+  '......KKYYYYYYKK........',
+  '.....KYYHHHHHHHHK.......',
+  '....KYHHHHHHHHLLKK......',
+  '....KHHHHHHhhKGGGgK.....',
+  '...KhhhhhhhhhKLKKK......',
+  '...KKKKKKKKKKKKKK.......',
+  '....KSSSSSSSSSSK........',
+  '....KSEWSSSSWEsK........',
+  '....KSBBSSSSBBsK........',
+  '.....KKKKKKKKKK.........',
+  '...KKRRRRRRRRRRKK.......',
+  '..KPKOOOOOOOOOOKKK......',
+  '..KPKODDDDDDDDOKMMKK....',
+  '..KPKOODDDDDDOOKMMmmKK..',
+  '..KPKOOOOOOOOOOKMMmmMMK.',
+  '...KKooooooooooKMMmmKK..',
+  '....KPPPK..KPPPKKKKK....',
+  '....KpppK..KpppK........',
+  '.....KKK....KKK.........',
+  '........................',
+  '........................',
+  '........................',
+  '........................'
 ];
 
 const PIP_DIG_SIDE_1 = [
-  '....KKKKKK......',
-  '...KHHHHHHK.....',
-  '..KHHHHHHHHLL...',
-  '..KhhhhhhhhGG...',
-  '..KKKKKKKKKK....',
-  '...KSSSSSSK.....',
-  '...KSEBBESK.....',
-  '..KKRRRRRRKK....',
-  '.KPKOOOOOOKmMK..',
-  '.KPKOYOOYOKMmMMK',
-  '.KPKOOOOOOKmMMK.',
-  '..KKooooooKmMK..',
-  '...KPPKKPPK.....',
-  '...KppKKppK.....',
-  '................',
-  '................'
+  '........KKKKKK..........',
+  '......KKYYYYYYKK........',
+  '.....KYYHHHHHHHHK.......',
+  '....KYHHHHHHHHLLKK......',
+  '....KHHHHHHhhKGGGgK.....',
+  '...KhhhhhhhhhKLKKK......',
+  '...KKKKKKKKKKKKKK.......',
+  '....KSSSSSSSSSSK........',
+  '....KSEWSSSSWEsK........',
+  '....KSBBSSSSBBsK........',
+  '.....KKKKKKKKKK.........',
+  '...KKRRRRRRRRRRKK.......',
+  '..KPKOOOOOOOOOOKKK......',
+  '..KPKODDDDDDDDOKmMKK....',
+  '..KPKOODDDDDDOOKmMMMKK..',
+  '..KPKOOOOOOOOOOKmMMMmmK.',
+  '...KKooooooooooKmMMMKK..',
+  '....KPPPK..KPPPKKKKK....',
+  '....KpppK..KpppK........',
+  '.....KKK....KKK.........',
+  '........................',
+  '........................',
+  '........................',
+  '........................'
+];
+
+const PIP_HAPPY_0 = [
+  '.........KKKKKK.........',
+  '.......KKYYYYYYKK.......',
+  '......KYYHHHHHHHHK......',
+  '.....KYHHHHHHHHLLKK.....',
+  '.....KHHHHHHhhKGGGgK....',
+  '....KhhhhhhhhhKLKKK.....',
+  '....KKKKKKKKKKKKKK......',
+  '.....KSSSSSSSSSSK.......',
+  '.....KSEESSSSEEsK.......',
+  '.....KSBBSSSSBBsK.......',
+  '......KKKKKKKKKK........',
+  '..KKRRRRRRRRRRRRRRKK....',
+  '.KSKRRRRRrrrrRRRRRKSK...',
+  '..KK.KOOOOOOOOOOK.KK....',
+  '.....KODDDDDDDDOK.......',
+  '.....KOODDDDDDOOK.......',
+  '.....KOOOOOOOOOOK.......',
+  '......KooooooooK........',
+  '.....KPPPK..KPPPK.......',
+  '.....KpppK..KpppK.......',
+  '......KKK....KKK........',
+  '........................',
+  '........................',
+  '........................'
+];
+
+// Barnaby the Mole Merchant (24x24)
+const MOLE_PALETTE: Record<string, string> = {
+  K: '#2a1c28',
+  M: '#6e5a68', // soft plum-brown fur
+  m: '#54434f', // fur shade
+  T: '#e8cbb1', // snout & belly
+  N: '#ff7b89', // cute pink mole nose
+  G: '#ffd43b', // tiny round gold glasses
+  W: '#ffffff',
+  A: '#51a86b', // sage green shopkeeper apron
+  a: '#397d4d', // apron shade
+  H: '#f7c948'  // cap / badge
+};
+
+const MOLE_0 = [
+  '........................',
+  '........................',
+  '.......KKKKKKKKKK.......',
+  '.....KKMMMMMMMMMMKK.....',
+  '....KMMMMMMMMMMMMMMK....',
+  '...KMMTTTTTMMTTTTTMMK...',
+  '...KMTGGGGTTTTGGGGTMK...',
+  '...KMTGKKGTTTNGKKGTMK...',
+  '...KMTGGGGNNNNGGGGTMK...',
+  '...KMMTTTTTTTTTTTTMMK...',
+  '....KKMMMMMMMMMMMMKK....',
+  '...KKKAAAAAAAAAAAAKKK...',
+  '..KTTKAAHHHHHHHHAAKTTK..',
+  '..KK.KAAAAAAAAAAAAK.KK..',
+  '.....KAAAAaaaaAAAAK.....',
+  '.....KAAAAAAAAAAAAK.....',
+  '.....KaaaaAAAAaaaaK.....',
+  '......KKKKKKKKKKKK......',
+  '......KTTK....KTTK......',
+  '......KKK......KKK......',
+  '........................',
+  '........................',
+  '........................',
+  '........................'
+];
+
+const MOLE_1 = [
+  '........................',
+  '........................',
+  '.......KKKKKKKKKK.......',
+  '.....KKMMMMMMMMMMKK.....',
+  '....KMMMMMMMMMMMMMMK....',
+  '...KMMTTTTTMMTTTTTMMK...',
+  '...KMTGGGGTTTTGGGGTMK...',
+  '...KMTGKKGTTTNGKKGTMK...',
+  '...KMTGGGGNNNNGGGGTMK...',
+  '...KMMTTTTTTTTTTTTMMK...',
+  '....KKMMMMMMMMMMMMKK....',
+  '..KKKKAAAAAAAAAAAAKK....',
+  '.KTTK.AAHHHHHHHHAAKKK...',
+  '..KK..AAAAAAAAAAAAKTTK..',
+  '.....KAAAAaaaaAAAAK.KK..',
+  '.....KAAAAAAAAAAAAK.....',
+  '.....KaaaaAAAAaaaaK.....',
+  '......KKKKKKKKKKKK......',
+  '......KTTK....KTTK......',
+  '......KKK......KKK......',
+  '........................',
+  '........................',
+  '........................',
+  '........................'
 ];
 
 const CRACK_0 = [
@@ -254,13 +427,13 @@ const CRACK_0 = [
   '.......x........',
   '........x.......',
   '.......x........',
-  '......x.........',
   '................',
   '....xx..........',
   '......x.........',
   '................',
   '..........x.....',
   '.........x......',
+  '................',
   '................',
   '................',
   '................',
@@ -528,7 +701,8 @@ const RELIC_GRIDS: Record<RelicId, string[]> = {
   ]
 };
 
-function createBiomeTile(biome: BiomeId, variant: number, grassTop = false): HTMLCanvasElement {
+// Seamless organic biome tiles (NO repetitive border stripes!)
+function createBiomeTile(biome: BiomeId, variant: number): HTMLCanvasElement {
   const c = makeCanvas(16, 16);
   const ctx = c.getContext('2d')!;
   const pal = BIOMES[biome].tileColors;
@@ -536,110 +710,253 @@ function createBiomeTile(biome: BiomeId, variant: number, grassTop = false): HTM
   ctx.fillStyle = pal.base;
   ctx.fillRect(0, 0, 16, 16);
 
-  // Textured pixel strata & pebbles
+  // Soft organic dappled soil/stone patches
   for (let y = 0; y < 16; y++) {
     for (let x = 0; x < 16; x++) {
-      const h = (x * 37 + y * 53 + variant * 97) % 29;
-      if (h < 5) {
+      const n = ((x * 23 + y * 41 + variant * 67) ^ (x * 7 + y * 13)) & 31;
+      if (n < 6) {
         ctx.fillStyle = pal.mid;
         ctx.fillRect(x, y, 1, 1);
-      } else if (h === 7 || h === 8) {
+      } else if (n === 9 || n === 10) {
         ctx.fillStyle = pal.dark;
         ctx.fillRect(x, y, 1, 1);
-      } else if (h === 13 && (x + y) % 2 === 0) {
+      } else if (n === 17 && (x + y + variant) % 3 === 0) {
         ctx.fillStyle = pal.highlight;
         ctx.fillRect(x, y, 1, 1);
       }
     }
   }
 
-  // Distinct biome details
-  if (biome === 'clay') {
-    ctx.fillStyle = pal.mid;
-    ctx.fillRect(1, 4 + variant, 5, 1);
-    ctx.fillRect(9, 10 - variant, 6, 1);
+  // Cute organic biome speckles (pebbles, roots, glowing spores, crystal shards, embers)
+  if (biome === 'topsoil') {
+    ctx.fillStyle = pal.highlight;
+    ctx.fillRect((3 + variant * 3) % 13, 3, 2, 2);
+    ctx.fillStyle = pal.dark;
+    ctx.fillRect((10 + variant * 2) % 13, 11, 2, 1);
+  } else if (biome === 'clay') {
+    ctx.fillStyle = pal.highlight;
+    ctx.fillRect(2 + variant, 5, 4, 1);
+    ctx.fillRect(9 - variant, 12, 3, 1);
+    ctx.fillStyle = pal.accent;
+    ctx.fillRect(5 + variant, 8, 2, 1);
   } else if (biome === 'moss') {
     ctx.fillStyle = pal.accent;
-    ctx.fillRect(2 + variant * 2, 3, 2, 1);
-    ctx.fillRect(10 - variant, 11, 2, 1);
-    ctx.fillRect(6, 7 + variant, 1, 1);
+    ctx.fillRect((2 + variant * 3) % 13, 4, 2, 1);
+    ctx.fillRect((9 + variant * 2) % 13, 11, 2, 1);
+    ctx.fillStyle = '#c9ffe4';
+    ctx.fillRect((2 + variant * 3) % 13, 4, 1, 1);
   } else if (biome === 'crystal') {
     ctx.fillStyle = pal.accent;
-    ctx.fillRect(3 + variant, 4, 1, 2);
-    ctx.fillRect(11 - variant, 9, 2, 1);
+    ctx.fillRect((3 + variant * 3) % 13, 5, 1, 2);
+    ctx.fillRect((10 + variant * 2) % 13, 10, 2, 1);
     ctx.fillStyle = '#ffffff';
-    ctx.fillRect(3 + variant, 4, 1, 1);
+    ctx.fillRect((3 + variant * 3) % 13, 5, 1, 1);
   } else if (biome === 'magma') {
     ctx.fillStyle = pal.accent;
-    ctx.fillRect(2, 5 + variant, 3, 1);
-    ctx.fillRect(4, 6 + variant, 2, 1);
-    ctx.fillRect(10, 11 - variant, 3, 1);
-    ctx.fillStyle = '#ffd43b';
-    ctx.fillRect(3, 5 + variant, 1, 1);
-  }
-
-  // Subtle dark rim on bottom/right for crisp block separation
-  ctx.fillStyle = pal.dark;
-  ctx.fillRect(0, 15, 16, 1);
-  ctx.fillStyle = pal.highlight;
-  ctx.fillRect(0, 0, 16, 1);
-
-  if (grassTop) {
-    ctx.fillStyle = '#4f9e46';
-    ctx.fillRect(0, 0, 16, 3);
-    ctx.fillStyle = '#7bd968';
-    ctx.fillRect(0, 0, 16, 2);
-    ctx.fillStyle = '#a7f08b';
-    ctx.fillRect(2, 0, 4, 1);
-    ctx.fillRect(10, 0, 3, 1);
-    ctx.fillStyle = '#4f9e46';
-    ctx.fillRect(3, 3, 2, 1);
-    ctx.fillRect(9, 3, 3, 1);
-    ctx.fillRect(14, 3, 1, 1);
+    ctx.fillRect((2 + variant * 2) % 12, 6, 3, 1);
+    ctx.fillRect((8 + variant * 3) % 12, 11, 2, 1);
+    ctx.fillStyle = '#ffe066';
+    ctx.fillRect((3 + variant * 2) % 12, 6, 1, 1);
   }
 
   return c;
 }
 
-function createBiomeBgTile(biome: BiomeId): HTMLCanvasElement {
+// Lush scalloped grass & wildflower cap drawn over exposed row-0 topsoil
+function createGrassOverlay(variant: number): HTMLCanvasElement {
+  const c = makeCanvas(16, 16);
+  const ctx = c.getContext('2d')!;
+  // Soft topsoil rim
+  ctx.fillStyle = '#3d6e35';
+  ctx.fillRect(0, 0, 16, 4);
+  ctx.fillStyle = '#5bb84f';
+  ctx.fillRect(0, 0, 16, 3);
+  ctx.fillStyle = '#87e86b';
+  ctx.fillRect(0, 0, 16, 1);
+  ctx.fillRect(2, 1, 4, 1);
+  ctx.fillRect(9, 1, 5, 1);
+
+  // Scalloped hanging grass tufts
+  const tufts = [1, 4, 8, 12, 14];
+  for (const tx of tufts) {
+    ctx.fillStyle = '#5bb84f';
+    ctx.fillRect(tx, 3, 2, 1 + ((tx + variant) % 2));
+  }
+
+  // Tiny flower petal pixel on some variants
+  if (variant === 1) {
+    ctx.fillStyle = '#ff9ebb';
+    ctx.fillRect(4, 0, 2, 1);
+    ctx.fillStyle = '#ffe066';
+    ctx.fillRect(11, 0, 1, 1);
+  } else if (variant === 2) {
+    ctx.fillStyle = '#fff5a6';
+    ctx.fillRect(6, 0, 2, 1);
+  }
+  return c;
+}
+
+function createBiomeBgTile(biome: BiomeId, variant: number): HTMLCanvasElement {
   const c = makeCanvas(16, 16);
   const ctx = c.getContext('2d')!;
   const pal = BIOMES[biome].tileColors;
   ctx.fillStyle = pal.bgBase;
   ctx.fillRect(0, 0, 16, 16);
   ctx.fillStyle = pal.bgSpeck;
-  ctx.fillRect(2, 3, 2, 1);
-  ctx.fillRect(10, 6, 3, 1);
-  ctx.fillRect(5, 12, 2, 1);
-  ctx.fillRect(12, 14, 2, 1);
+  ctx.fillRect((2 + variant * 4) % 13, 3, 3, 1);
+  ctx.fillRect((8 + variant * 3) % 12, 9, 2, 2);
+  ctx.fillRect((4 + variant * 5) % 13, 13, 3, 1);
   return c;
+}
+
+// Special Discovery Tiles (Geode, Chest, TNT, Lantern)
+function createGeodeSprite(): HTMLCanvasElement {
+  return drawGrid(
+    [
+      '....KKKKKKKK....',
+      '..KKRRRRRRRRKK..',
+      '.KRRMLLLLLLMRRK.',
+      '.KRMLLPPPPPLMRK.',
+      'KRMLPPWWWWPPLMRK',
+      'KRMLLPAAAAPPLMRK',
+      'KRMLPPAAAAPPLMRK',
+      '.KRMLPAAAAPPMRK.',
+      '.KRRMLLPPPLMRRK.',
+      '..KRRMMMMMMRRK..',
+      '...KKKKKKKKKK...',
+      '................',
+      '....KK....KK....',
+      '...KPPK..KAAK...',
+      '....KK....KK....',
+      '................'
+    ],
+    {
+      K: '#2a1c28',
+      R: '#6e657a',
+      M: '#9c92ad',
+      P: '#c27aff',
+      A: '#66f7ff',
+      L: '#f2d9ff',
+      W: '#ffffff'
+    }
+  );
+}
+
+function createChestSprite(): HTMLCanvasElement {
+  return drawGrid(
+    [
+      '................',
+      '..KKKKKKKKKKKK..',
+      '.KGGGGGGGGGGGGK.',
+      '.KWWWWWWWWWWWWK.',
+      '.KGGWWWWWWWWGGK.',
+      '.KGGKKKKKKKKGGK.',
+      '.KGGKYYYYYYKGGK.',
+      '.KGGKYKKKKYKGGK.',
+      '.KGGKYYYYYYKGGK.',
+      '.KWWKKKKKKKKWWK.',
+      '.KWWWWWWWWWWWWK.',
+      '.KGGWWWWWWWWGGK.',
+      '.KGGDDDDDDDDGGK.',
+      '..KKKKKKKKKKKK..',
+      '................',
+      '................'
+    ],
+    {
+      K: '#2a1c28',
+      W: '#b56e3f',
+      D: '#7d4623',
+      G: '#f7c948',
+      Y: '#fff3a1'
+    }
+  );
+}
+
+function createTntSprite(): HTMLCanvasElement {
+  return drawGrid(
+    [
+      '.......YY.......',
+      '......YFFY......',
+      '.......KK.......',
+      '...KKKKKKKKKK...',
+      '..KRRRRRRRRRRK..',
+      '..KYYYYYYYYYYK..',
+      '.KRRRRRRRRRRRRK.',
+      '.KRWWWRWKWRWWWK.',
+      '.KRRWRWWKWWWRRK.',
+      '.KRRWRWRWRWWRRK.',
+      '.KRRRRRRRRRRRRK.',
+      '..KYYYYYYYYYYK..',
+      '..KRRRRRRRRRRK..',
+      '...KKKKKKKKKK...',
+      '................',
+      '................'
+    ],
+    {
+      K: '#2a1c28',
+      R: '#e84a43',
+      Y: '#ffd43b',
+      W: '#fff8eb',
+      F: '#ff922b'
+    }
+  );
+}
+
+function createLanternTileSprite(): HTMLCanvasElement {
+  return drawGrid(
+    [
+      '.......KK.......',
+      '......KBBK......',
+      '.....KBBBBK.....',
+      '....KBBBBBBK....',
+      '....KBYYYYBK....',
+      '....KYWWWWYK....',
+      '....KYWWWWYK....',
+      '....KYGGGGYK....',
+      '....KBYYYYBK....',
+      '....KBBBBBBK....',
+      '.....KKKKKK.....',
+      '................',
+      '................',
+      '................',
+      '................',
+      '................'
+    ],
+    {
+      K: '#2a1c28',
+      B: '#a6763c',
+      G: '#ffae42',
+      Y: '#ffe066',
+      W: '#fffce0'
+    }
+  );
 }
 
 function createBoulderTile(): HTMLCanvasElement {
   return drawGrid(
     [
-      'DDDDDDDDDDDDDDDD',
-      'DMMMMMMMMMMMMMMD',
-      'DMLLLLLLLLLLLLMD',
-      'DMLMMMLLLMMMMMMD',
-      'DMLMDDDDDDDDMMMD',
-      'DMLMLLLLLLLLMMMD',
-      'DMLLLMMMMMLLMMMD',
-      'DMMMDDDDDDDMLLMD',
-      'DMMLLLLLLLLLLMMD',
-      'DMLMMMMMMMMMMDDK',
-      'DMLMMMLLLMMMMDDK',
-      'DMMMMDDDDDDDDMDK',
-      'DMMLLLLLLMMMMMDK',
-      'DMMMMMMMMMMMMDDK',
-      'DDDDDDDDDDDDDDDK',
-      'KKKKKKKKKKKKKKKK'
+      '..KKKKKKKKKKKK..',
+      '.KLLLLLLLLLLMMK.',
+      'KLMMMMMMMMMMMMDK',
+      'KLMLLMMMMMMDDDDK',
+      'KLMMLDDDDDDDDMDK',
+      'KLMMMLLLLLLLLMDK',
+      'KMMMMDDDDDDDDMDK',
+      'KMLLLLLLMMMMMMDK',
+      'KMLMMMMMMMMMMDDK',
+      'KMLMMMLLMMMMDDDK',
+      'KMMMMDDDDDDDDDDK',
+      'KMLLLLLLMMMMDDDK',
+      '.KMMMMMMMMMDDDK.',
+      '.KDDDDDDDDDDDDK.',
+      '..KKKKKKKKKKKK..',
+      '................'
     ],
     {
-      K: '#272c38',
-      D: '#4e586e',
-      M: '#7a879e',
-      L: '#abb8cf'
+      K: '#2a1c28',
+      D: '#58627a',
+      M: '#8692ab',
+      L: '#b8c4db'
     }
   );
 }
@@ -665,10 +982,10 @@ function createObsidianTile(): HTMLCanvasElement {
       'KKKKKKKKKKKKKKKK'
     ],
     {
-      K: '#120d1d',
-      D: '#251a3d',
-      P: '#6b47b8',
-      L: '#b99cff'
+      K: '#1a1126',
+      D: '#2e1f4a',
+      P: '#7850c7',
+      L: '#c7abff'
     }
   );
 }
@@ -694,9 +1011,9 @@ function createBedrockTile(): HTMLCanvasElement {
       'KKKKKKKKKKKKKKKK'
     ],
     {
-      K: '#0d0b12',
-      D: '#1e1b26',
-      M: '#342f42'
+      K: '#15101d',
+      D: '#261f33',
+      M: '#3b324d'
     }
   );
 }
@@ -758,128 +1075,417 @@ function createLavaTile(): HTMLCanvasElement {
   );
 }
 
-// Surface buildings (drawn crisp at pixel scale)
+// Cave Props (16x16)
+function createCaveProps(): Record<CaveProp, HTMLCanvasElement> {
+  return {
+    shroom: drawGrid(
+      [
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '...KKKKK........',
+        '..KLLLLLK.......',
+        '.KLLWLLWLK..KKK.',
+        '.KMMMMMMMK.KLLLK',
+        '..KKKKKKK..KMMMK',
+        '....KWK.....KKK.',
+        '....KWK......K..',
+        '...KWWWK....KWK.',
+        '................'
+      ],
+      { K: '#2a1c28', M: '#45d19e', L: '#8effd2', W: '#fff8eb' }
+    ),
+    vine: drawGrid(
+      [
+        '..K...K....K....',
+        '..G...G....G....',
+        '..G..LG....G....',
+        '..GL..G...LG....',
+        '...G..G....G....',
+        '...L..GL...G....',
+        '......G....L....',
+        '......L.........',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................'
+      ],
+      { K: '#2a1c28', G: '#49a667', L: '#8be89c' }
+    ),
+    beam: drawGrid(
+      [
+        'KKKKKKKKKKKKKKKK',
+        'WWWWWWWWWWWWWWWW',
+        'DDDDDDDDDDDDDDDD',
+        'KWWK........KWWK',
+        'KWDK........KWDK',
+        'KWWK........KWWK',
+        'KWDK........KWDK',
+        'KWWK........KWWK',
+        'KWDK........KWDK',
+        'KWWK........KWWK',
+        'KWDK........KWDK',
+        'KWWK........KWWK',
+        'KWDK........KWDK',
+        'KWWK........KWWK',
+        'KWDK........KWDK',
+        'KKKK........KKKK'
+      ],
+      { K: '#2a1c28', W: '#9c623b', D: '#693e22' }
+    ),
+    crystal_tuft: drawGrid(
+      [
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '................',
+        '.......K........',
+        '......KLK.......',
+        '....K.KMK.K.....',
+        '...KLKMMMKMK....',
+        '...KMMPPPPMK....',
+        '..KPPPMMMMPPK...',
+        '..KKKKKKKKKKK...',
+        '................',
+        '................'
+      ],
+      { K: '#2a1c28', P: '#9c6bff', M: '#c9a6ff', L: '#ffffff' }
+    )
+  };
+}
+
+// Cozy Storybook Surface Buildings & Props
 function createFuelPumpSprite(): HTMLCanvasElement {
-  const c = makeCanvas(32, 36);
+  const c = makeCanvas(36, 40);
   const ctx = c.getContext('2d')!;
-  // Base pad
-  ctx.fillStyle = '#3b3e4f';
-  ctx.fillRect(4, 32, 24, 4);
+  const K = '#2a1c28';
+  // Outline & base
+  ctx.fillStyle = K;
+  ctx.fillRect(4, 34, 28, 6);
+  ctx.fillStyle = '#585c75';
+  ctx.fillRect(5, 35, 26, 4);
   // Pump body
-  ctx.fillStyle = '#d9413b';
-  ctx.fillRect(8, 10, 16, 22);
-  ctx.fillStyle = '#ff6b5e';
-  ctx.fillRect(9, 11, 14, 3);
-  // Rounded top cap
+  ctx.fillStyle = K;
+  ctx.fillRect(8, 10, 20, 25);
+  ctx.fillStyle = '#e8534a';
+  ctx.fillRect(9, 11, 18, 23);
+  ctx.fillStyle = '#ff857a';
+  ctx.fillRect(10, 12, 16, 4);
+  // Rounded golden top lantern
+  ctx.fillStyle = K;
+  ctx.fillRect(11, 4, 14, 7);
   ctx.fillStyle = '#ffe066';
-  ctx.fillRect(10, 5, 12, 5);
-  ctx.fillStyle = '#241e2e';
-  ctx.fillRect(14, 6, 4, 3);
-  // Meter window
-  ctx.fillStyle = '#fff5d6';
-  ctx.fillRect(11, 16, 10, 6);
-  ctx.fillStyle = '#2d3247';
-  ctx.fillRect(12, 17, 8, 4);
+  ctx.fillRect(12, 5, 12, 5);
+  ctx.fillStyle = '#ff6b6b';
+  ctx.fillRect(16, 6, 4, 3);
+  // Gauge window
+  ctx.fillStyle = K;
+  ctx.fillRect(12, 16, 12, 8);
+  ctx.fillStyle = '#fff8eb';
+  ctx.fillRect(13, 17, 10, 6);
   ctx.fillStyle = '#5be3a2';
-  ctx.fillRect(13, 18, 5, 2);
+  ctx.fillRect(14, 19, 6, 3);
   // Hose
-  ctx.fillStyle = '#241e2e';
-  ctx.fillRect(5, 16, 3, 12);
-  ctx.fillRect(4, 14, 4, 3);
-  ctx.fillRect(7, 26, 2, 2);
+  ctx.fillStyle = K;
+  ctx.fillRect(4, 17, 4, 13);
+  ctx.fillRect(3, 15, 5, 3);
+  ctx.fillRect(6, 28, 3, 2);
   return c;
 }
 
 function createOreStandSprite(): HTMLCanvasElement {
-  const c = makeCanvas(40, 36);
+  const c = makeCanvas(44, 40);
   const ctx = c.getContext('2d')!;
-  // Wooden posts
-  ctx.fillStyle = '#6e4228';
-  ctx.fillRect(4, 14, 3, 22);
-  ctx.fillRect(33, 14, 3, 22);
+  const K = '#2a1c28';
+  // Posts
+  ctx.fillStyle = K;
+  ctx.fillRect(4, 14, 4, 26);
+  ctx.fillRect(36, 14, 4, 26);
+  ctx.fillStyle = '#8f5532';
+  ctx.fillRect(5, 15, 2, 24);
+  ctx.fillRect(37, 15, 2, 24);
   // Counter
-  ctx.fillStyle = '#9c623b';
-  ctx.fillRect(2, 24, 36, 12);
-  ctx.fillStyle = '#c48352';
-  ctx.fillRect(2, 24, 36, 3);
-  // Striped awning
-  for (let x = 0; x < 40; x += 4) {
-    ctx.fillStyle = (x / 4) % 2 === 0 ? '#ff6b4a' : '#fff5e1';
-    ctx.fillRect(x, 6, 4, 9);
+  ctx.fillStyle = K;
+  ctx.fillRect(2, 25, 40, 15);
+  ctx.fillStyle = '#a8673e';
+  ctx.fillRect(3, 26, 38, 13);
+  ctx.fillStyle = '#d18e5c';
+  ctx.fillRect(3, 26, 38, 3);
+  // Cute scalloped awning
+  ctx.fillStyle = K;
+  ctx.fillRect(0, 5, 44, 12);
+  for (let x = 1; x < 43; x += 6) {
+    const even = Math.floor((x - 1) / 6) % 2 === 0;
+    ctx.fillStyle = even ? '#ff6b57' : '#fff8eb';
+    ctx.fillRect(x, 6, 6, 10);
+    ctx.fillStyle = even ? '#d9483b' : '#e6d8c3';
+    ctx.fillRect(x, 14, 6, 2);
   }
-  ctx.fillStyle = '#d4482c';
-  ctx.fillRect(0, 14, 40, 2);
   // Sparkling gems on counter
-  ctx.fillStyle = '#38d98b';
-  ctx.fillRect(10, 20, 4, 4);
+  ctx.fillStyle = K;
+  ctx.fillRect(10, 20, 6, 6);
+  ctx.fillRect(19, 19, 6, 7);
+  ctx.fillRect(28, 20, 6, 6);
+  ctx.fillStyle = '#5be3a2';
+  ctx.fillRect(11, 21, 4, 4);
   ctx.fillStyle = '#ffd43b';
-  ctx.fillRect(18, 19, 5, 5);
+  ctx.fillRect(20, 20, 4, 5);
   ctx.fillStyle = '#78f5ff';
-  ctx.fillRect(26, 20, 4, 4);
+  ctx.fillRect(29, 21, 4, 4);
   return c;
 }
 
 function createWorkshopSprite(): HTMLCanvasElement {
-  const c = makeCanvas(42, 38);
+  const c = makeCanvas(46, 42);
   const ctx = c.getContext('2d')!;
-  // Cozy tent / shack
-  ctx.fillStyle = '#47557a';
-  ctx.fillRect(4, 14, 34, 24);
-  ctx.fillStyle = '#62739e';
-  ctx.fillRect(6, 16, 30, 18);
-  // Roof
-  ctx.fillStyle = '#e08b36';
-  ctx.fillRect(2, 10, 38, 6);
-  ctx.fillStyle = '#ffb55e';
-  ctx.fillRect(5, 6, 32, 4);
-  // Doorway
-  ctx.fillStyle = '#1f1826';
-  ctx.fillRect(15, 22, 12, 16);
-  // Glowing sign / gear
+  const K = '#2a1c28';
+  // Chimney
+  ctx.fillStyle = K;
+  ctx.fillRect(31, 2, 7, 12);
+  ctx.fillStyle = '#874c36';
+  ctx.fillRect(32, 3, 5, 10);
+  // Cabin body
+  ctx.fillStyle = K;
+  ctx.fillRect(4, 15, 38, 27);
+  ctx.fillStyle = '#6879a6';
+  ctx.fillRect(5, 16, 36, 25);
+  ctx.fillStyle = '#8497c9';
+  ctx.fillRect(6, 17, 34, 4);
+  // Cozy pitched timber roof
+  ctx.fillStyle = K;
+  ctx.fillRect(1, 10, 44, 7);
+  ctx.fillRect(5, 6, 36, 5);
+  ctx.fillStyle = '#e88b3a';
+  ctx.fillRect(2, 11, 42, 5);
+  ctx.fillStyle = '#ffb866';
+  ctx.fillRect(6, 7, 34, 4);
+  // Warm arched doorway
+  ctx.fillStyle = K;
+  ctx.fillRect(16, 24, 14, 18);
+  ctx.fillStyle = '#2d1c23';
+  ctx.fillRect(17, 25, 12, 17);
+  // Glowing window
+  ctx.fillStyle = K;
+  ctx.fillRect(7, 23, 7, 7);
+  ctx.fillStyle = '#ffe066';
+  ctx.fillRect(8, 24, 5, 5);
+  // Golden gear sign
+  ctx.fillStyle = K;
+  ctx.fillRect(19, 13, 8, 8);
   ctx.fillStyle = '#ffd43b';
-  ctx.fillRect(18, 13, 6, 6);
-  ctx.fillStyle = '#2c2238';
-  ctx.fillRect(20, 15, 2, 2);
-  // Small anvil outside
-  ctx.fillStyle = '#8d99ae';
-  ctx.fillRect(30, 32, 8, 3);
-  ctx.fillRect(32, 35, 4, 3);
+  ctx.fillRect(20, 14, 6, 6);
+  ctx.fillStyle = K;
+  ctx.fillRect(22, 16, 2, 2);
+  // Anvil
+  ctx.fillStyle = K;
+  ctx.fillRect(32, 34, 10, 8);
+  ctx.fillStyle = '#9aa6bd';
+  ctx.fillRect(33, 35, 8, 3);
+  ctx.fillRect(35, 38, 4, 3);
   return c;
 }
 
 function createElevatorSprite(): HTMLCanvasElement {
-  const c = makeCanvas(38, 44);
+  const c = makeCanvas(40, 46);
   const ctx = c.getContext('2d')!;
-  // Steel/wood A-frame headframe
-  ctx.fillStyle = '#6e4228';
-  ctx.fillRect(5, 10, 4, 34);
-  ctx.fillRect(29, 10, 4, 34);
-  ctx.fillRect(5, 10, 28, 4);
-  ctx.fillStyle = '#9c623b';
-  ctx.fillRect(6, 11, 2, 32);
-  ctx.fillRect(30, 11, 2, 32);
-  // Pulley wheel
+  const K = '#2a1c28';
+  // Frame
+  ctx.fillStyle = K;
+  ctx.fillRect(5, 10, 6, 36);
+  ctx.fillRect(29, 10, 6, 36);
+  ctx.fillRect(5, 10, 30, 6);
+  ctx.fillStyle = '#a8673e';
+  ctx.fillRect(6, 11, 4, 34);
+  ctx.fillRect(30, 11, 4, 34);
+  ctx.fillRect(6, 11, 28, 4);
+  // Pulley
+  ctx.fillStyle = K;
+  ctx.fillRect(14, 2, 12, 10);
   ctx.fillStyle = '#ffd43b';
-  ctx.fillRect(15, 3, 8, 8);
-  ctx.fillStyle = '#495057';
-  ctx.fillRect(17, 5, 4, 4);
+  ctx.fillRect(15, 3, 10, 8);
+  ctx.fillStyle = '#5c667d';
+  ctx.fillRect(18, 5, 4, 4);
   // Cable & cage
-  ctx.fillStyle = '#adb5bd';
-  ctx.fillRect(18, 11, 2, 13);
-  ctx.fillStyle = '#4d88ff';
-  ctx.fillRect(11, 24, 16, 16);
-  ctx.fillStyle = '#78f5ff';
-  ctx.fillRect(13, 26, 12, 8);
-  ctx.fillStyle = '#241e2e';
-  ctx.fillRect(14, 28, 10, 6);
+  ctx.fillStyle = '#cfd8e8';
+  ctx.fillRect(19, 12, 2, 13);
+  ctx.fillStyle = K;
+  ctx.fillRect(11, 24, 18, 18);
+  ctx.fillStyle = '#548cff';
+  ctx.fillRect(12, 25, 16, 16);
+  ctx.fillStyle = '#8ce8ff';
+  ctx.fillRect(14, 27, 12, 8);
   return c;
+}
+
+function createPineTreeSprite(): HTMLCanvasElement {
+  const c = makeCanvas(28, 38);
+  const ctx = c.getContext('2d')!;
+  const K = '#2a1c28';
+  // Trunk
+  ctx.fillStyle = K;
+  ctx.fillRect(11, 29, 6, 9);
+  ctx.fillStyle = '#854c2e';
+  ctx.fillRect(12, 30, 4, 8);
+  // Layered evergreen tiers
+  const tiers = [
+    { y: 20, w: 22 },
+    { y: 12, w: 18 },
+    { y: 4, w: 12 }
+  ];
+  for (const t of tiers) {
+    const x = Math.floor((28 - t.w) / 2);
+    ctx.fillStyle = K;
+    ctx.fillRect(x - 1, t.y - 1, t.w + 2, 11);
+    ctx.fillStyle = '#367d54';
+    ctx.fillRect(x, t.y, t.w, 9);
+    ctx.fillStyle = '#56b576';
+    ctx.fillRect(x + 2, t.y + 1, t.w - 4, 5);
+    ctx.fillStyle = '#8be89c';
+    ctx.fillRect(x + 4, t.y + 1, Math.max(2, t.w - 10), 2);
+  }
+  return c;
+}
+
+function createCampfireSprite(frame: number): HTMLCanvasElement {
+  const c = makeCanvas(16, 16);
+  const ctx = c.getContext('2d')!;
+  // Logs
+  ctx.fillStyle = '#2a1c28';
+  ctx.fillRect(2, 12, 12, 4);
+  ctx.fillStyle = '#854c2e';
+  ctx.fillRect(3, 13, 10, 2);
+  // Flame
+  ctx.fillStyle = '#ff6b4a';
+  ctx.fillRect(4, 7 + frame, 8, 6 - frame);
+  ctx.fillStyle = '#ff922b';
+  ctx.fillRect(5, 5 + (1 - frame), 6, 7);
+  ctx.fillStyle = '#ffe066';
+  ctx.fillRect(6, 7, 4, 5);
+  return c;
+}
+
+function createLanternPostSprite(): HTMLCanvasElement {
+  const c = makeCanvas(12, 24);
+  const ctx = c.getContext('2d')!;
+  ctx.fillStyle = '#2a1c28';
+  ctx.fillRect(4, 6, 4, 18);
+  ctx.fillRect(4, 4, 7, 4);
+  ctx.fillRect(7, 8, 5, 6);
+  ctx.fillStyle = '#754629';
+  ctx.fillRect(5, 7, 2, 16);
+  ctx.fillRect(5, 5, 5, 2);
+  ctx.fillStyle = '#ffe066';
+  ctx.fillRect(8, 9, 3, 4);
+  return c;
+}
+
+function createEmoteIcon(icon: 'heart' | 'sparkle' | 'sweat' | 'star' | 'boom'): HTMLCanvasElement {
+  const palettes: Record<string, Record<string, string>> = {
+    heart: { K: '#2a1c28', R: '#ff5277', L: '#ffa6b9' },
+    sparkle: { K: '#2a1c28', Y: '#ffd43b', W: '#ffffff' },
+    sweat: { K: '#2a1c28', B: '#54b7ff', W: '#d9f2ff' },
+    star: { K: '#2a1c28', Y: '#ffd43b', W: '#fff8c4' },
+    boom: { K: '#2a1c28', R: '#ff5238', Y: '#ffe066' }
+  };
+
+  const grids: Record<string, string[]> = {
+    heart: [
+      '................',
+      '..KKKK....KKKK..',
+      '.KRLLRK..KRRRRK.',
+      'KRLRRRRKKRRRRRRK',
+      'KRRRRRRRRRRRRRRK',
+      '.KRRRRRRRRRRRRK.',
+      '..KRRRRRRRRRRK..',
+      '...KRRRRRRRRK...',
+      '....KRRRRRRK....',
+      '.....KRRRRK.....',
+      '......KRRK......',
+      '.......KK.......'
+    ],
+    sparkle: [
+      '......KK........',
+      '.....KWWK.......',
+      '.....KYYK.......',
+      '..KK.KYYK.KK....',
+      '.KYYKKYYKKYYK...',
+      'KWWWWYYYYYYYYK..',
+      '.KYYKKYYKKYYK...',
+      '..KK.KYYK.KK....',
+      '.....KYYK.......',
+      '.....KYYK.......',
+      '......KK........',
+      '................'
+    ],
+    sweat: [
+      '......KK........',
+      '.....KBBK.......',
+      '....KBBBBK......',
+      '...KBWBBBBK.....',
+      '..KBWWBBBBBK....',
+      '..KBWBBBBBBK....',
+      '..KBBBBBBBBK....',
+      '...KBBBBBBK.....',
+      '....KKKKKK......',
+      '................',
+      '................',
+      '................'
+    ],
+    star: [
+      '......KK........',
+      '.....KWWK.......',
+      '....KYYYYK......',
+      '.KKKKYYYYKKKK...',
+      'KWWWWYYYYYYYYK..',
+      '.KYYYYYYYYYYK...',
+      '..KYYYYYYYYK....',
+      '..KYYKKKKYYK....',
+      '.KYYK....KYYK...',
+      '..KK......KK....',
+      '................',
+      '................'
+    ],
+    boom: [
+      '..K...KK...K....',
+      '.KYK.KYYK.KYK...',
+      '..KRRRRRRRRK....',
+      '.KRRYYYYYYRRK...',
+      'KRRYYWWWWYYRRK..',
+      '.KRRYYYYYYRRK...',
+      '..KRRRRRRRRK....',
+      '.KYK.KYYK.KYK...',
+      '..K...KK...K....',
+      '................',
+      '................',
+      '................'
+    ]
+  };
+
+  return drawGrid(grids[icon], palettes[icon], 16, 12);
 }
 
 export interface SpriteAtlas {
   pip: Record<string, HTMLCanvasElement>;
+  mole: HTMLCanvasElement[];
   tiles: Record<BiomeId, HTMLCanvasElement[]>;
-  grassTop: HTMLCanvasElement;
-  bgTiles: Record<BiomeId, HTMLCanvasElement>;
+  grassOverlays: HTMLCanvasElement[];
+  bgTiles: Record<BiomeId, HTMLCanvasElement[]>;
+  caveProps: Record<CaveProp, HTMLCanvasElement>;
+  geode: HTMLCanvasElement;
+  chest: HTMLCanvasElement;
+  tnt: HTMLCanvasElement;
+  lanternTile: HTMLCanvasElement;
   boulder: HTMLCanvasElement;
   obsidian: HTMLCanvasElement;
   bedrock: HTMLCanvasElement;
@@ -894,6 +1500,12 @@ export interface SpriteAtlas {
     workshop: HTMLCanvasElement;
     elevator: HTMLCanvasElement;
   };
+  props: {
+    pineTree: HTMLCanvasElement;
+    campfire: HTMLCanvasElement[];
+    lanternPost: HTMLCanvasElement;
+  };
+  emotes: Record<'heart' | 'sparkle' | 'sweat' | 'star' | 'boom', HTMLCanvasElement>;
 }
 
 let cachedAtlas: SpriteAtlas | null = null;
@@ -902,36 +1514,44 @@ export function getSpriteAtlas(): SpriteAtlas {
   if (cachedAtlas) return cachedAtlas;
 
   const pip: Record<string, HTMLCanvasElement> = {
-    idle_0: drawGrid(PIP_IDLE_0, PIP_PALETTE),
-    idle_1: drawGrid(PIP_IDLE_1, PIP_PALETTE),
-    walk_0: drawGrid(PIP_WALK_0, PIP_PALETTE),
-    walk_1: drawGrid(PIP_WALK_1, PIP_PALETTE),
-    fly_0: drawGrid(PIP_FLY_0, PIP_PALETTE),
-    fly_1: drawGrid(PIP_FLY_1, PIP_PALETTE),
-    dig_down_0: drawGrid(PIP_DIG_DOWN_0, PIP_PALETTE),
-    dig_down_1: drawGrid(PIP_DIG_DOWN_1, PIP_PALETTE),
-    dig_side_0: drawGrid(PIP_DIG_SIDE_0, PIP_PALETTE),
-    dig_side_1: drawGrid(PIP_DIG_SIDE_1, PIP_PALETTE)
+    idle_0: drawGrid(PIP_IDLE_0, PIP_PALETTE, 24, 24),
+    idle_1: drawGrid(PIP_IDLE_1, PIP_PALETTE, 24, 24),
+    walk_0: drawGrid(PIP_WALK_0, PIP_PALETTE, 24, 24),
+    walk_1: drawGrid(PIP_WALK_1, PIP_PALETTE, 24, 24),
+    fly_0: drawGrid(PIP_FLY_0, PIP_PALETTE, 24, 24),
+    fly_1: drawGrid(PIP_FLY_1, PIP_PALETTE, 24, 24),
+    dig_down_0: drawGrid(PIP_DIG_DOWN_0, PIP_PALETTE, 24, 24),
+    dig_down_1: drawGrid(PIP_DIG_DOWN_1, PIP_PALETTE, 24, 24),
+    dig_side_0: drawGrid(PIP_DIG_SIDE_0, PIP_PALETTE, 24, 24),
+    dig_side_1: drawGrid(PIP_DIG_SIDE_1, PIP_PALETTE, 24, 24),
+    happy_0: drawGrid(PIP_HAPPY_0, PIP_PALETTE, 24, 24)
   };
 
+  const mole = [
+    drawGrid(MOLE_0, MOLE_PALETTE, 24, 24),
+    drawGrid(MOLE_1, MOLE_PALETTE, 24, 24)
+  ];
+
   const tiles = {} as Record<BiomeId, HTMLCanvasElement[]>;
-  const bgTiles = {} as Record<BiomeId, HTMLCanvasElement>;
+  const bgTiles = {} as Record<BiomeId, HTMLCanvasElement[]>;
   for (const b of BIOME_ORDER) {
-    tiles[b] = [0, 1, 2].map((v) => createBiomeTile(b, v, false));
-    bgTiles[b] = createBiomeBgTile(b);
+    tiles[b] = [0, 1, 2, 3].map((v) => createBiomeTile(b, v));
+    bgTiles[b] = [0, 1].map((v) => createBiomeBgTile(b, v));
   }
 
+  const grassOverlays = [0, 1, 2].map((v) => createGrassOverlay(v));
+
   const cracks = [
-    drawGrid(CRACK_0, { x: '#1c1522' }),
-    drawGrid(CRACK_1, { x: '#1c1522' }),
-    drawGrid(CRACK_2, { x: '#150f1a' })
+    drawGrid(CRACK_0, { x: '#2a1c28' }),
+    drawGrid(CRACK_1, { x: '#2a1c28' }),
+    drawGrid(CRACK_2, { x: '#1e131d' })
   ];
 
   const ores = {} as Record<OreId, HTMLCanvasElement>;
   for (const key of Object.keys(ORES) as OreId[]) {
     const cfg = ORES[key];
     ores[key] = drawGrid(ORE_SHAPES[cfg.shape], {
-      K: '#1a1421',
+      K: '#2a1c28',
       M: cfg.color,
       L: cfg.light,
       D: cfg.dark
@@ -942,7 +1562,7 @@ export function getSpriteAtlas(): SpriteAtlas {
   for (const id of RELIC_ORDER) {
     const cfg = RELICS[id];
     relics[id] = drawGrid(RELIC_GRIDS[id], {
-      K: '#1a1421',
+      K: '#2a1c28',
       M: cfg.primary,
       L: cfg.light,
       D: cfg.dark
@@ -951,9 +1571,15 @@ export function getSpriteAtlas(): SpriteAtlas {
 
   cachedAtlas = {
     pip,
+    mole,
     tiles,
-    grassTop: createBiomeTile('topsoil', 0, true),
+    grassOverlays,
     bgTiles,
+    caveProps: createCaveProps(),
+    geode: createGeodeSprite(),
+    chest: createChestSprite(),
+    tnt: createTntSprite(),
+    lanternTile: createLanternTileSprite(),
     boulder: createBoulderTile(),
     obsidian: createObsidianTile(),
     bedrock: createBedrockTile(),
@@ -967,6 +1593,18 @@ export function getSpriteAtlas(): SpriteAtlas {
       oreStand: createOreStandSprite(),
       workshop: createWorkshopSprite(),
       elevator: createElevatorSprite()
+    },
+    props: {
+      pineTree: createPineTreeSprite(),
+      campfire: [createCampfireSprite(0), createCampfireSprite(1)],
+      lanternPost: createLanternPostSprite()
+    },
+    emotes: {
+      heart: createEmoteIcon('heart'),
+      sparkle: createEmoteIcon('sparkle'),
+      sweat: createEmoteIcon('sweat'),
+      star: createEmoteIcon('star'),
+      boom: createEmoteIcon('boom')
     }
   };
 

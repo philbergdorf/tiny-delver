@@ -6,7 +6,7 @@ import {
   WORLD_WIDTH,
   getBiomeForRow
 } from './config';
-import type { OreId, Tile, TileDiff } from './types';
+import type { CaveProp, OreId, Tile, TileDiff } from './types';
 
 function mulberry32(seed: number): () => number {
   let a = seed >>> 0;
@@ -39,13 +39,12 @@ export function generateWorld(seed: number): Tile[][] {
 
   for (let row = 0; row < WORLD_DEPTH; row++) {
     const line: Tile[] = [];
-    const wave = Math.round(Math.sin(row * 0.35 + seed) * 2);
+    const wave = Math.round(Math.sin(row * 0.4 + seed) * 1.5);
     const biome = getBiomeForRow(Math.max(0, Math.min(WORLD_DEPTH - 1, row + (row > 3 ? wave : 0))));
 
     for (let col = 0; col < WORLD_WIDTH; col++) {
-      const variant = Math.floor(rng() * 3);
+      const variant = Math.floor(rng() * 4);
 
-      // Bedrock borders
       if (col === 0 || col === WORLD_WIDTH - 1 || row === WORLD_DEPTH - 1) {
         line.push({
           kind: 'bedrock',
@@ -57,64 +56,62 @@ export function generateWorld(seed: number): Tile[][] {
         continue;
       }
 
-      // Row 0 is cozy topsoil grass
       if (row === 0) {
         line.push({
           kind: 'dirt',
           biome: 'topsoil',
-          hardness: 0.42,
+          hardness: 0.38,
           minDrillTier: 1,
-          variant: 0
+          variant: variant % 3
         });
         continue;
       }
 
-      const depthFactor = 1 + (row / WORLD_DEPTH) * 0.45;
+      const depthFactor = 1 + (row / WORLD_DEPTH) * 0.4;
       const isDeepRock = biome.id !== 'topsoil';
       const tile: Tile = {
         kind: isDeepRock ? 'stone' : 'dirt',
         biome: biome.id,
-        hardness: 0.48 * biome.hardnessMult * depthFactor,
+        hardness: 0.44 * biome.hardnessMult * depthFactor,
         minDrillTier: 1,
         variant
       };
 
-      // Special rocks & hazards
       const roll = rng();
-      if (biome.id === 'clay' && roll < 0.085) {
+      if (biome.id === 'clay' && roll < 0.08) {
         tile.kind = 'boulder';
-        tile.hardness = 1.15 * biome.hardnessMult;
+        tile.hardness = 1.1 * biome.hardnessMult;
         tile.minDrillTier = 2;
-      } else if (biome.id === 'moss' && roll < 0.1) {
+      } else if (biome.id === 'moss' && roll < 0.095) {
         tile.kind = 'boulder';
-        tile.hardness = 1.25 * biome.hardnessMult;
+        tile.hardness = 1.2 * biome.hardnessMult;
         tile.minDrillTier = 2;
       } else if (biome.id === 'crystal') {
-        if (roll < 0.08) {
+        if (roll < 0.075) {
           tile.kind = 'obsidian';
-          tile.hardness = 1.65 * biome.hardnessMult;
+          tile.hardness = 1.55 * biome.hardnessMult;
           tile.minDrillTier = 4;
-        } else if (roll < 0.145) {
+        } else if (roll < 0.135) {
           tile.kind = 'boulder';
-          tile.hardness = 1.2 * biome.hardnessMult;
+          tile.hardness = 1.15 * biome.hardnessMult;
           tile.minDrillTier = 3;
-        } else if (roll < 0.175) {
+        } else if (roll < 0.165) {
           tile.kind = 'gas';
-          tile.hardness = 0.55;
+          tile.hardness = 0.5;
           tile.minDrillTier = 1;
         }
       } else if (biome.id === 'magma') {
-        if (roll < 0.11) {
+        if (roll < 0.1) {
           tile.kind = 'obsidian';
-          tile.hardness = 1.65 * biome.hardnessMult;
+          tile.hardness = 1.55 * biome.hardnessMult;
           tile.minDrillTier = 4;
-        } else if (roll < 0.16) {
+        } else if (roll < 0.15) {
           tile.kind = 'lava';
-          tile.hardness = 1.35 * biome.hardnessMult;
+          tile.hardness = 1.25 * biome.hardnessMult;
           tile.minDrillTier = 4;
-        } else if (roll < 0.22) {
+        } else if (roll < 0.21) {
           tile.kind = 'boulder';
-          tile.hardness = 1.3 * biome.hardnessMult;
+          tile.hardness = 1.25 * biome.hardnessMult;
           tile.minDrillTier = 3;
         }
       }
@@ -124,10 +121,10 @@ export function generateWorld(seed: number): Tile[][] {
     grid.push(line);
   }
 
-  // Carve organic small cave pockets in moss, crystal, and magma biomes
-  const caveCount = 26;
+  // Carve cozy organic cave pockets from row 14 downward with decorative cave props
+  const caveCount = 22;
   for (let i = 0; i < caveCount; i++) {
-    const centerRow = Math.floor(55 + rng() * (WORLD_DEPTH - 66));
+    const centerRow = Math.floor(14 + rng() * (WORLD_DEPTH - 24));
     const centerCol = Math.floor(3 + rng() * (WORLD_WIDTH - 6));
     const rx = 1 + Math.floor(rng() * 2);
     const ry = 1;
@@ -138,8 +135,18 @@ export function generateWorld(seed: number): Tile[][] {
         const c = centerCol + dx;
         if (r <= 2 || r >= WORLD_DEPTH - 2 || c <= 1 || c >= WORLD_WIDTH - 2) continue;
         if (Math.abs(dx) + Math.abs(dy) <= rx + 1) {
-          grid[r][c].kind = 'empty';
-          grid[r][c].ore = undefined;
+          const cell = grid[r][c];
+          cell.kind = 'empty';
+          cell.ore = undefined;
+          // Decorate cave walls & floors with cozy props
+          if (rng() < 0.45) {
+            let prop: CaveProp = 'beam';
+            if (cell.biome === 'moss') prop = dy === ry ? 'shroom' : 'vine';
+            else if (cell.biome === 'crystal') prop = dy === ry ? 'crystal_tuft' : 'vine';
+            else if (cell.biome === 'topsoil' || cell.biome === 'clay') prop = dy === -ry ? 'vine' : 'beam';
+            else prop = 'crystal_tuft';
+            cell.prop = prop;
+          }
         }
       }
     }
@@ -153,12 +160,11 @@ export function generateWorld(seed: number): Tile[][] {
       if (tile.ore) continue;
 
       const biomeCfg = BIOMES[tile.biome];
-      const spawnChance = tile.biome === 'topsoil' ? 0.165 : 0.185;
+      const spawnChance = tile.biome === 'topsoil' ? 0.17 : 0.195;
       if (rng() < spawnChance) {
         const ore = pickWeightedOre(biomeCfg.ores, rng);
         tile.ore = ore;
 
-        // Occasional 1-2 neighbor vein buddies
         const dirs = [
           [1, 0],
           [-1, 0],
@@ -169,7 +175,7 @@ export function generateWorld(seed: number): Tile[][] {
           const nr = row + dr;
           if (nc <= 1 || nc >= WORLD_WIDTH - 2 || nr >= WORLD_DEPTH - 1) continue;
           const neighbor = grid[nr][nc];
-          if ((neighbor.kind === 'dirt' || neighbor.kind === 'stone') && !neighbor.ore && rng() < 0.36) {
+          if ((neighbor.kind === 'dirt' || neighbor.kind === 'stone') && !neighbor.ore && rng() < 0.38) {
             neighbor.ore = ore;
           }
         }
@@ -177,21 +183,66 @@ export function generateWorld(seed: number): Tile[][] {
     }
   }
 
-  // Guarantee a helpful starter coal & copper cluster near the top so first 30 seconds feel awesome
-  const starterCoords: Array<[number, number, OreId]> = [
-    [8, 2, 'coal'],
-    [9, 3, 'coal'],
-    [10, 4, 'copper'],
-    [7, 4, 'copper'],
-    [11, 6, 'amber']
-  ];
-  for (const [c, r, ore] of starterCoords) {
-    if (grid[r]?.[c] && grid[r][c].kind === 'dirt') {
-      grid[r][c].ore = ore;
+  // Place special discovery blocks: Geodes, Treasure Chests, Boom Barrels (TNT), Fuel Lanterns
+  for (let row = 3; row < WORLD_DEPTH - 2; row++) {
+    for (let col = 1; col < WORLD_WIDTH - 1; col++) {
+      const tile = grid[row][col];
+      if (tile.kind !== 'dirt' && tile.kind !== 'stone') continue;
+      if (tile.ore) continue;
+
+      const r = rng();
+      if (r < 0.028) {
+        tile.kind = 'geode';
+        tile.hardness = 0.85 * BIOMES[tile.biome].hardnessMult;
+        tile.minDrillTier = 1;
+      } else if (row >= 5 && r < 0.044) {
+        tile.kind = 'chest';
+        tile.hardness = 0.72 * BIOMES[tile.biome].hardnessMult;
+        tile.minDrillTier = 1;
+      } else if (row >= 4 && r < 0.066) {
+        tile.kind = 'tnt';
+        tile.hardness = 0.42 * BIOMES[tile.biome].hardnessMult;
+        tile.minDrillTier = 1;
+      } else if (row >= 14 && r < 0.08) {
+        tile.kind = 'lantern';
+        tile.hardness = 0.45 * BIOMES[tile.biome].hardnessMult;
+        tile.minDrillTier = 1;
+      }
     }
   }
 
-  // Place all 8 unique Relics deterministically in their target depth ranges
+  // Irresistible starter discovery zone in the first 11 meters right below spawn!
+  const starterOres: Array<[number, number, OreId]> = [
+    [9, 2, 'coal'],
+    [8, 3, 'copper'],
+    [9, 3, 'copper'],
+    [10, 3, 'coal'],
+    [7, 5, 'amber'],
+    [8, 7, 'copper'],
+    [10, 7, 'copper'],
+    [9, 8, 'amber']
+  ];
+  for (const [c, r, ore] of starterOres) {
+    const t = grid[r]?.[c];
+    if (t && t.kind === 'dirt') {
+      t.ore = ore;
+    }
+  }
+
+  // Guaranteed Geode, TNT Barrel, and Treasure Chest near top
+  const setSpecial = (c: number, r: number, kind: 'geode' | 'tnt' | 'chest') => {
+    const t = grid[r]?.[c];
+    if (!t) return;
+    t.kind = kind;
+    t.ore = undefined;
+    t.hardness = kind === 'tnt' ? 0.4 : 0.75;
+    t.minDrillTier = 1;
+  };
+  setSpecial(10, 4, 'geode');
+  setSpecial(9, 7, 'tnt');
+  setSpecial(11, 10, 'chest');
+
+  // Place all 8 unique Relics deterministically in their depth bands
   for (const relicId of RELIC_ORDER) {
     const cfg = RELICS[relicId];
     let placed = false;
@@ -202,7 +253,7 @@ export function generateWorld(seed: number): Tile[][] {
       if (tile && tile.kind !== 'bedrock' && tile.kind !== 'lava' && !tile.relic) {
         if (tile.kind === 'empty') {
           tile.kind = 'stone';
-          tile.hardness = 1.2;
+          tile.hardness = 1.0;
           tile.minDrillTier = 1;
         }
         tile.ore = undefined;
@@ -231,6 +282,7 @@ export function applyWorldDiffs(grid: Tile[][], diffs: TileDiff[]): void {
     t.kind = d.kind;
     t.ore = d.ore;
     t.relic = d.relic;
+    t.prop = d.prop;
   }
 }
 
@@ -241,13 +293,19 @@ export function serializeWorldDiffs(baseSeed: number, grid: Tile[][]): TileDiff[
     for (let c = 0; c < WORLD_WIDTH; c++) {
       const cur = grid[r][c];
       const orig = base[r][c];
-      if (cur.kind !== orig.kind || cur.ore !== orig.ore || cur.relic !== orig.relic) {
+      if (
+        cur.kind !== orig.kind ||
+        cur.ore !== orig.ore ||
+        cur.relic !== orig.relic ||
+        cur.prop !== orig.prop
+      ) {
         diffs.push({
           col: c,
           row: r,
           kind: cur.kind,
           ore: cur.ore,
-          relic: cur.relic
+          relic: cur.relic,
+          prop: cur.prop
         });
       }
     }

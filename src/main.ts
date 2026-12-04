@@ -475,12 +475,13 @@ function syncHUD(): void {
 }
 
 // Main 60fps loop
-let lastTime = performance.now();
+let lastTime: number | null = null;
 let hudSyncAcc = 0;
 
 function frame(now: number): void {
-  const dt = (now - lastTime) / 1000;
+  const rawDt = lastTime === null ? 0 : (now - lastTime) / 1000;
   lastTime = now;
+  const dt = Math.max(0, Math.min(rawDt, 0.05));
 
   const isModalOpen =
     !shopModal.classList.contains('hidden') || !liftModal.classList.contains('hidden');

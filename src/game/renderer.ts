@@ -45,9 +45,11 @@ export class GameRenderer {
     const viewTilesW = cssW / tilePx;
     const viewTilesH = cssH / tilePx;
 
+    const safeDt = Math.max(0, Math.min(dt, 0.05));
+
     // Update drifting clouds
     for (const cl of this.clouds) {
-      cl.x += cl.speed * dt;
+      cl.x += cl.speed * safeDt;
       if (cl.x > WORLD_WIDTH + 2) cl.x = -3;
     }
 
@@ -67,7 +69,7 @@ export class GameRenderer {
       this.camY = targetCamY;
       this.camInitialized = true;
     } else {
-      const lerp = 1 - Math.exp(-9 * dt);
+      const lerp = 1 - Math.exp(-9 * safeDt);
       this.camX += (targetCamX - this.camX) * lerp;
       this.camY += (targetCamY - this.camY) * lerp;
     }
@@ -92,7 +94,7 @@ export class GameRenderer {
     const startRow = Math.max(0, Math.floor(this.camY) - 1);
     const endRow = Math.min(WORLD_DEPTH - 1, Math.ceil(this.camY + viewTilesH) + 1);
 
-    const sparklePhase = Math.floor(p.animTime * 4) % 4;
+    const sparklePhase = Math.abs(Math.floor(p.animTime * 4)) % 4;
 
     for (let row = startRow; row <= endRow; row++) {
       for (let col = startCol; col <= endCol; col++) {
@@ -319,7 +321,7 @@ export class GameRenderer {
     camOriginY: number
   ): void {
     const p = engine.player;
-    const frame = Math.floor(p.animTime * 8) % 2;
+    const frame = Math.abs(Math.floor(p.animTime * 8)) % 2;
 
     let sprite: HTMLCanvasElement;
     if (p.state === 'digging') {
@@ -332,9 +334,10 @@ export class GameRenderer {
     } else if (p.grounded && Math.abs(p.vx) > 0.4) {
       sprite = this.atlas.pip[`walk_${frame}`];
     } else {
-      const slowFrame = Math.floor(p.animTime * 2.5) % 2;
+      const slowFrame = Math.abs(Math.floor(p.animTime * 2.5)) % 2;
       sprite = this.atlas.pip[`idle_${slowFrame}`];
     }
+    const drawSprite = sprite ?? this.atlas.pip.idle_0;
 
     const sx = Math.round(p.x * tilePx - camOriginX);
     const sy = Math.round(p.y * tilePx - camOriginY);
@@ -343,9 +346,9 @@ export class GameRenderer {
     if (p.facing === -1) {
       ctx.translate(sx + tilePx, sy);
       ctx.scale(-1, 1);
-      ctx.drawImage(sprite, 0, 0, tilePx, tilePx);
+      ctx.drawImage(drawSprite, 0, 0, tilePx, tilePx);
     } else {
-      ctx.drawImage(sprite, sx, sy, tilePx, tilePx);
+      ctx.drawImage(drawSprite, sx, sy, tilePx, tilePx);
     }
 
     if (p.hurtFlash > 0) {

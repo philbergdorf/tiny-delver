@@ -188,7 +188,7 @@ export class GameEngine {
   }
 
   public update(rawDt: number, input: InputSnapshot): void {
-    const dt = Math.min(rawDt, 0.05);
+    const dt = Math.max(0, Math.min(rawDt, 0.05));
     const p = this.player;
     p.animTime += dt;
     if (p.hurtFlash > 0) p.hurtFlash = Math.max(0, p.hurtFlash - dt);
